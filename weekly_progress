@@ -1,0 +1,11 @@
+29th June
+•	Looked into logistic regression and attempted to do some exploratory analysis on the dataset that I had gathered. Made my own logistic regression model using some of the data that I had already gathered
+•	I did look to explore the effects of the 5 different features on the accuracy but there wasn’t actually much of an observed difference as of yet.
+•	Looked into the dataset from footballdata.com and found that it still lacked some more detailed statistics and so I will likely need to create my own dataset by splicing information from multiple sources like Kaggle
+•	Read into journals and articles on football prediction. Also read into feature engineering in trying to understand what sort of features I need to be implementing into my model. Went into a bit too much of a deep dive on this I feel.
+•	Decided to choose the following model types to pursue: SVM, Random Forest, Logistic Regression, Boosting
+
+5th July
+
+•	finished reading for literature review and completed write up for introduction, research questions, and literature review sections in overleaf document. Next stage is to develop a preliminary model for random forest and to do some specific reading geared towards creating random forest predictive models
+
