@@ -82,8 +82,9 @@ goal_difference = match_data[regressor_output_column].copy()
 
 train_test_split_point = int(len(match_data) * 0.8)
 
-features_train = features.iloc[:train_test_split_point]
-features_test = features.iloc[train_test_split_point:]
+
+features_train = features.iloc[:train_test_split_point] # feature columns training set
+features_test = features.iloc[train_test_split_point:] # feature columns testing set
 
 match_result_train = match_result.iloc[:train_test_split_point]
 match_result_test = match_result.iloc[train_test_split_point:]
@@ -141,15 +142,17 @@ print(classifier_pipeline.classes_)# determines order
 
 # creates variable for prob dist of first 10 features in guest set
 prob_dist = classifier_pipeline.predict_proba(features_test)[0:10]
-
+test_data_prediction = classifier_pipeline.predict(features_test)[0:10]
 # for i in prob_dist:
 #     print(i)
 
-print(prob_dist)
+#print(prob_dist)
 
 # actual output column
-e = match_data[classifier_output_column].tolist()[0:10]
-print(e)
+e = match_result_test.tolist()[0:10]
+print(f"actual test data outputs: {e}")
+print(f"predictions on test data: {test_data_prediction}")
+
 
 encode_list = []
 for j in e:
@@ -163,17 +166,20 @@ for j in e:
             encode_list.append([0, 0, 1])
 
 #print(encode_list)
-total = 0
 k  = 3
 RPS_list = []
 # iterating through entire set of fixtures in test data set
 for m in range(len(prob_dist)):
-
+    cum_pred = 0
+    cum_actual = 0
+    total = 0
     # iterating through the actual distribution for each feature and associated one hot encoding
-    for n in range(3):
-        total += (prob_dist[m][n] - encode_list[m][n])**2
+    for n in range(k):
+        cum_pred += prob_dist[m][n]
+        cum_actual += encode_list[m][n]
+        total += (cum_pred - cum_actual) ** 2
 
-    RPS = total/(1-k)
+    RPS = round(float(total/(k-1)), 4)
     RPS_list.append(RPS)
     total  = 0
 
