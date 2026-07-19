@@ -136,22 +136,21 @@ predicted_result = classifier_pipeline.predict(features_test)
 #     print("prediction and results arrays are not the same size...")
 
 
-# first 10  probability distribution
+
 
 print(classifier_pipeline.classes_)# determines order
 
-# creates variable for prob dist of first 10 features in guest set
-prob_dist = classifier_pipeline.predict_proba(features_test)[0:10]
-test_data_prediction = classifier_pipeline.predict(features_test)[0:10]
-# for i in prob_dist:
-#     print(i)
+# creates variable for prob dist of data in test set
+prob_dist = classifier_pipeline.predict_proba(features_test)#[0:10]
+test_data_prediction = classifier_pipeline.predict(features_test)#[0:10]
+
 
 #print(prob_dist)
 
 # actual output column
-e = match_result_test.tolist()[0:10]
-print(f"actual test data outputs: {e}")
-print(f"predictions on test data: {test_data_prediction}")
+e = match_result_test.tolist()#[0:10]
+#print(f"actual test data outputs: {e}")
+#print(f"predictions on test data: {test_data_prediction}")
 
 
 encode_list = []
@@ -179,11 +178,13 @@ for m in range(len(prob_dist)):
         cum_actual += encode_list[m][n]
         total += (cum_pred - cum_actual) ** 2
 
-    RPS = round(float(total/(k-1)), 4)
+    RPS = float(total/(k-1))
     RPS_list.append(RPS)
     total  = 0
 
-print(RPS_list)
+mean_RPS = sum(RPS_list)/len(RPS_list)
+print(f"Mean RPS across test set of {len(RPS_list)} matches is: {mean_RPS:.4f}")
+
 # print("\n===== RANDOM FOREST CLASSIFIER: predicting match result (H/D/A) =====")
 # print(f"Accuracy: {accuracy_score(match_result_test, predicted_result):.3f}")
 # print("\nClassification report:")
