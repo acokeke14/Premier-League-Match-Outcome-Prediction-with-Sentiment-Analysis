@@ -9,3 +9,11 @@
 
 •	finished reading for literature review and completed write up for introduction, research questions, and literature review sections in overleaf document. Next stage is to develop a preliminary model for random forest and to do some specific reading geared towards creating random forest predictive models
 
+12th July
+
+• Successfully created dataset for use in ML models. Was sourced from Fotmob and OptaAnalyst websites.
+Additionally, I selected the ML algorithms to investigate as xGBoost, Random Forest, and SVM. The plan is to
+fully explore each of these options in their entirety. Whilst it is fewer ML algorithms than i originally
+thought, I think it will allow me to look into things more deeply. Have now made good progress into understanding
+ Random forest and hope to have a prototypical model by the end of the week. Note that i plan to create both a
+  classification and regressive model for each ML algorithm and compare their performance.
