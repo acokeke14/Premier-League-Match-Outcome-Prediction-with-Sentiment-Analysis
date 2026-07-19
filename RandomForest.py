@@ -182,8 +182,23 @@ for m in range(len(prob_dist)):
     RPS_list.append(RPS)
     total  = 0
 
-mean_RPS = sum(RPS_list)/len(RPS_list)
-print(f"Mean RPS across test set of {len(RPS_list)} matches is: {mean_RPS:.4f}")
+overall_mean_RPS = sum(RPS_list)/len(RPS_list)
+print(f"Mean RPS across test set of {len(RPS_list)} matches is: {overall_mean_RPS:.4f}")
+
+
+# calculating RPS by class i.e. RPS for all H games, D, games, A games, etc....
+
+RPS_by_class = {"H": [], "D":[], "A": []}
+
+# adding each rps score to the relevant section of the dictionary depending on the result it belongs to
+for actual, rps in zip(e, RPS_list):
+    RPS_by_class[actual].append(rps)
+
+# outputting the mean score associated with each match outcome in the test data
+for match_outcome, rps_scores in RPS_by_class.items():
+    mean_rps = np.mean(rps_scores)
+    print(f"Mean RPS when actual result = {match_outcome}: {mean_rps:.4f} "
+          f"({len(rps_scores)} matches)")
 
 # print("\n===== RANDOM FOREST CLASSIFIER: predicting match result (H/D/A) =====")
 # print(f"Accuracy: {accuracy_score(match_result_test, predicted_result):.3f}")
