@@ -10,6 +10,9 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 
+from sklearn.model_selection import RandomizedSearchCV
+from scipy.stats import randint
+
 from sklearn.metrics import (
     accuracy_score, classification_report, confusion_matrix,
     mean_absolute_error, mean_squared_error, r2_score)
@@ -150,20 +153,56 @@ regressor_pipeline = Pipeline(steps=[
         n_jobs=-1,
     )),
 ])
+#------------------------------------------------------------------------------------------------------
+# next step is to define the relevant parameters for cross-validation
 
+param_dist = {
+    'model__n_estimators': randint(100, 1000),
+    'model__max_depth': [None, 5, 10, 20, 30],
+    'model__min_samples_split': randint(2, 20),
+    'model__min_samples_leaf': randint(1, 10),
+    'model__max_features': ['sqrt', 'log2', None],
+    'model__bootstrap': [True, False]
+}
+
+# 4. Set up RandomizedSearchCV for classifier. This optimizes the parameters for the classifier model
+random_search = RandomizedSearchCV(
+    estimator=classifier_pipeline,
+    param_distributions=param_dist,
+    n_iter=100,          # number of parameter combinations to try
+    cv=5,                # 5-fold cross-validation
+    scoring='accuracy',  # or 'f1', 'roc_auc', 'neg_mean_squared_error', etc.
+    verbose=2,
+    random_state=42,
+    n_jobs=-1             # use all available cores
+)
+
+#-----------------------------------------------------------------------------------------------------
+#----------------------------------------------------------------------------
+# classifier training - fit the RandomizedSearchCV, not the raw pipeline
+random_search.fit(training_input, classifier_training_answers)
+
+# use the best estimator found by the search for predictions
+classifier_predicted_result = random_search.predict(test_input)
+prob_dist = random_search.predict_proba(test_input)
+
+#----------------------------------------------------------------------------
 # next is to actually train the model on the allocated training data
 
-# classifier training
-classifier_pipeline.fit(training_input, classifier_training_answers)
 
-# generates predictions on test data
-classifier_predicted_result = classifier_pipeline.predict(test_input)
 
-# regressor training
-regressor_pipeline.fit(training_input, regressor_training_answers)
 
-# using the model to make predictions. This is an array of predicted goal differences for the last 20% of data
-predicted_goal_difference = regressor_pipeline.predict(test_input)
+# # classifier training
+# classifier_pipeline.fit(training_input, classifier_training_answers)
+#
+# # generates predictions on test data
+# classifier_predicted_result = classifier_pipeline.predict(test_input)
+#
+# # regressor training
+# regressor_pipeline.fit(training_input, regressor_training_answers)
+#
+# # using the model to make predictions. This is an array of predicted goal differences for the last 20% of data
+# predicted_goal_difference = regressor_pipeline.predict(test_input)
 
 # # Turn a predicted goal difference into a match result
 #
@@ -177,17 +216,17 @@ def goal_difference_to_result(predicted_difference):
 # holds implied result of goal difference prediction
 regressor_predicted_result = []
 
-for value in predicted_goal_difference:
-    regressor_predicted_result.append(goal_difference_to_result(value))
+# for value in predicted_goal_difference:
+#     regressor_predicted_result.append(goal_difference_to_result(value))
 #-----------------------------------------------------------------------------------------------------------
-# next is to calculate the relevant evaluation metrics i.e. RPS, mean RPS, R^2, etc, etc
+# # next is to calculate the relevant evaluation metrics i.e. RPS, mean RPS, R^2, etc, etc
+#
+# # RPS calculation - Classifier
+#
+# print(classifier_pipeline.classes_)# determines order
 
-# RPS calculation - Classifier
-
-print(classifier_pipeline.classes_)# determines order
-
-# creates variable for prob dist of data in test set
-prob_dist = classifier_pipeline.predict_proba(test_input)
+# # creates variable for prob dist of data in test set
+# prob_dist = classifier_pipeline.predict_proba(test_input)
 
 
 # actual match results for test data. .tolist() removes the indexing associated with csv columns
@@ -245,28 +284,38 @@ for match_outcome, rps_scores in RPS_by_class.items():
           f"({len(rps_scores)} matches)")
 
 
-# classification report for classifier model
+# # classification report for classifier model
+#
+# classifier_report = classification_report(classifier_test_answers, classifier_predicted_result)
+# print("Classifier Report:",classifier_report, sep="\n")
 
+# # classification report for regressor model using goal differential implied outcomes as the predictions
+# # note that this uses classifier_test answers since the test answers should be the same for both in this case
+#
+# regressor_report = classification_report(classifier_test_answers, regressor_predicted_result)
+# print("Regressor Report:",regressor_report, sep="\n")
+
+
+# # calculating regression evaluation metrics
+# mean_absolute_error_value = mean_absolute_error(regressor_test_answers, predicted_goal_difference)
+# root_mean_squared_error_value = mean_squared_error(regressor_test_answers, predicted_goal_difference) ** 0.5
+# r_squared_value = r2_score(regressor_test_answers, predicted_goal_difference)
+#
+# print(f"Mean Absolute Error:      {mean_absolute_error_value:.3f}")
+# print(f"Root Mean Squared Error:  {root_mean_squared_error_value:.3f}")
+# print(f"R-squared:                {r_squared_value:.3f}")
+
+
+# NEED TO ADD FEATURE IMPORTANCE MEASURES - UTILIZE PERMUTATION IMPORTANCE
+
+
+
+# best parameters for classification model
+print("Best params:", random_search.best_params_)
+
+# classification report for best parameter configration for classifier
 classifier_report = classification_report(classifier_test_answers, classifier_predicted_result)
 print("Classifier Report:",classifier_report, sep="\n")
 
-# classification report for regressor model using goal differential implied outcomes as the predictions
-# note that this uses classifier_test answers since the test answers should be the same for both in this case
 
-regressor_report = classification_report(classifier_test_answers, regressor_predicted_result)
-print("Regressor Report:",regressor_report, sep="\n")
-
-
-# calculating evaluation metrics
-mean_absolute_error_value = mean_absolute_error(regressor_test_answers, predicted_goal_difference)
-root_mean_squared_error_value = mean_squared_error(regressor_test_answers, predicted_goal_difference) ** 0.5
-r_squared_value = r2_score(regressor_test_answers, predicted_goal_difference)
-
-print(f"Mean Absolute Error:      {mean_absolute_error_value:.3f}")
-print(f"Root Mean Squared Error:  {root_mean_squared_error_value:.3f}")
-print(f"R-squared:                {r_squared_value:.3f}")
-
-# NEED TO ADD FEATURE IMPORTANCE SCORES------
-
-
-# final part is to plot graphs of these associated findings
+# final part is to plot graphs of these associated findings-------~~~~~~~~~~~~~~~~~~~~~~~~
