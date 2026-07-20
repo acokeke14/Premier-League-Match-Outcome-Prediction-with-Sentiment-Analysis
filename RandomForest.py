@@ -257,4 +257,16 @@ regressor_report = classification_report(classifier_test_answers, regressor_pred
 print("Regressor Report:",regressor_report, sep="\n")
 
 
+# calculating evaluation metrics
+mean_absolute_error_value = mean_absolute_error(regressor_test_answers, predicted_goal_difference)
+root_mean_squared_error_value = mean_squared_error(regressor_test_answers, predicted_goal_difference) ** 0.5
+r_squared_value = r2_score(regressor_test_answers, predicted_goal_difference)
+
+print(f"Mean Absolute Error:      {mean_absolute_error_value:.3f}")
+print(f"Root Mean Squared Error:  {root_mean_squared_error_value:.3f}")
+print(f"R-squared:                {r_squared_value:.3f}")
+
+# NEED TO ADD FEATURE IMPORTANCE SCORES------
+
+
 # final part is to plot graphs of these associated findings
