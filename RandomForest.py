@@ -245,6 +245,16 @@ for match_outcome, rps_scores in RPS_by_class.items():
           f"({len(rps_scores)} matches)")
 
 
+# classification report for classifier model
+
+classifier_report = classification_report(classifier_test_answers, classifier_predicted_result)
+print("Classifier Report:",classifier_report, sep="\n")
+
+# classification report for regressor model using goal differential implied outcomes as the predictions
+# note that this uses classifier_test answers since the test answers should be the same for both in this case
+
+regressor_report = classification_report(classifier_test_answers, regressor_predicted_result)
+print("Regressor Report:",regressor_report, sep="\n")
 
 
 # final part is to plot graphs of these associated findings
