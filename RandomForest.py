@@ -15,7 +15,7 @@ from scipy.stats import randint
 
 from sklearn.metrics import (
     accuracy_score, classification_report, confusion_matrix,
-    mean_absolute_error, mean_squared_error, r2_score)
+    mean_absolute_error, mean_squared_error, r2_score, make_scorer)
 
 #---------------------------------------------------------------------------------------------------------
 
@@ -147,22 +147,61 @@ classifier_pipeline = Pipeline(steps=[
 regressor_pipeline = Pipeline(steps=[
     ("preprocessing", preprocessing),
     ("model", RandomForestRegressor(
-        n_estimators=500,
-        min_samples_leaf=2,
+        n_estimators=2,
+        min_samples_leaf=5,
         random_state=42,
         n_jobs=-1,
     )),
 ])
+
+#-------------------------------------------------------------------------------------------
+# RPS calculation as a function
+from sklearn.metrics import make_scorer
+
+def rps_score(y_true, y_proba, classes_order):
+    """
+    y_true: array of true labels (strings, e.g. 'H','D','A')
+    y_proba: predicted probability matrix, columns ordered per classes_order
+    classes_order: the class order used by the model (e.g. estimator.classes_)
+    """
+    class_to_onehot = {}
+    for idx, cls in enumerate(classes_order):
+        vec = [0] * len(classes_order)
+        vec[idx] = 1
+        class_to_onehot[cls] = vec
+
+    k = len(classes_order)
+    rps_list = []
+    for true_label, probs in zip(y_true, y_proba):
+        actual = class_to_onehot[true_label]
+        cum_pred, cum_actual, total = 0, 0, 0
+        for n in range(k):
+            cum_pred += probs[n]
+            cum_actual += actual[n]
+            total += (cum_pred - cum_actual) ** 2
+        rps_list.append(total / (k - 1))
+
+    return np.mean(rps_list)
+
+
+def rps_scorer_func(y_true, y_proba):
+    return rps_score(y_true, y_proba, classes_order=['A', 'D', 'H'])
+
+rps_scorer = make_scorer(
+    rps_scorer_func,
+    greater_is_better=False,  # lower RPS is better
+    response_method="predict_proba"# needs_proba=True
+)
 #------------------------------------------------------------------------------------------------------
 # next step is to define the relevant parameters for cross-validation
 
 param_dist = {
-    'model__n_estimators': randint(100, 1000),
-    'model__max_depth': [None, 5, 10, 20, 30],
-    'model__min_samples_split': randint(2, 20),
-    'model__min_samples_leaf': randint(1, 10),
-    'model__max_features': ['sqrt', 'log2', None],
-    'model__bootstrap': [True, False]
+    'model__n_estimators': randint(100, 105),
+    'model__max_depth': [3],
+    'model__min_samples_split': randint(2, 5),
+    'model__min_samples_leaf': randint(3, 5),
+    'model__max_features': ['sqrt'],
+    'model__bootstrap': [True]
 }
 
 # 4. Set up RandomizedSearchCV for classifier. This optimizes the parameters for the classifier model
@@ -171,7 +210,7 @@ random_search = RandomizedSearchCV(
     param_distributions=param_dist,
     n_iter=100,          # number of parameter combinations to try
     cv=5,                # 5-fold cross-validation
-    scoring='accuracy',  # or 'f1', 'roc_auc', 'neg_mean_squared_error', etc.
+    scoring=rps_scorer,  # or 'f1', 'roc_auc', 'neg_mean_squared_error', etc.
     verbose=2,
     random_state=42,
     n_jobs=-1             # use all available cores
@@ -229,59 +268,61 @@ regressor_predicted_result = []
 # prob_dist = classifier_pipeline.predict_proba(test_input)
 
 
-# actual match results for test data. .tolist() removes the indexing associated with csv columns
-classifier_test_answers = classifier_test_answers.tolist()
+# # actual match results for test data. .tolist() removes the indexing associated with csv columns
+# classifier_test_answers = classifier_test_answers.tolist()
+#
+# # creates one hot encoding list for the purpose of RPS calculation
+# encode_list = []
+#
+# for j in classifier_test_answers:
+#     match j:
+#         case 'A':
+#             encode_list.append([1, 0, 0])
+#         case 'D':
+#             encode_list.append([0, 1, 0])
+#
+#         case 'H':
+#             encode_list.append([0, 0, 1])
+#
+#
+# k  = 3
+# RPS_list = []
+#
+# # iterating through entire set of fixtures in test data set
+# for m in range(len(prob_dist)):
+#     cum_pred = 0
+#     cum_actual = 0
+#     total = 0
+#
+#     # iterating through the actual distribution for each feature and associated one hot encoding
+#     for n in range(k):
+#         cum_pred += prob_dist[m][n]
+#         cum_actual += encode_list[m][n]
+#         total += (cum_pred - cum_actual) ** 2
+#
+#     RPS = float(total/(k-1))
+#     RPS_list.append(RPS)
+#     total  = 0
+#
+# overall_mean_RPS = sum(RPS_list)/len(RPS_list)
+# print(f"Mean RPS across test set of {len(RPS_list)} matches is: {overall_mean_RPS:.4f}")
+#
+#
+# # calculating RPS by class i.e. RPS for all H games, D, games, A games, etc....
+#
+# RPS_by_class = {"H": [], "D":[], "A": []}
+#
+# # adding each rps score to the relevant section of the dictionary depending on the result it belongs to
+# for actual, rps in zip(classifier_test_answers, RPS_list):
+#     RPS_by_class[actual].append(rps)
+#
+# # outputting the mean score associated with each match outcome in the test data
+# for match_outcome, rps_scores in RPS_by_class.items():
+#     mean_rps = np.mean(rps_scores)
+#     print(f"Mean RPS when actual result = {match_outcome}: {mean_rps:.4f} "
+#           f"({len(rps_scores)} matches)")
 
-# creates one hot encoding list for the purpose of RPS calculation
-encode_list = []
 
-for j in classifier_test_answers:
-    match j:
-        case 'A':
-            encode_list.append([1, 0, 0])
-        case 'D':
-            encode_list.append([0, 1, 0])
-
-        case 'H':
-            encode_list.append([0, 0, 1])
-
-
-k  = 3
-RPS_list = []
-
-# iterating through entire set of fixtures in test data set
-for m in range(len(prob_dist)):
-    cum_pred = 0
-    cum_actual = 0
-    total = 0
-
-    # iterating through the actual distribution for each feature and associated one hot encoding
-    for n in range(k):
-        cum_pred += prob_dist[m][n]
-        cum_actual += encode_list[m][n]
-        total += (cum_pred - cum_actual) ** 2
-
-    RPS = float(total/(k-1))
-    RPS_list.append(RPS)
-    total  = 0
-
-overall_mean_RPS = sum(RPS_list)/len(RPS_list)
-print(f"Mean RPS across test set of {len(RPS_list)} matches is: {overall_mean_RPS:.4f}")
-
-
-# calculating RPS by class i.e. RPS for all H games, D, games, A games, etc....
-
-RPS_by_class = {"H": [], "D":[], "A": []}
-
-# adding each rps score to the relevant section of the dictionary depending on the result it belongs to
-for actual, rps in zip(classifier_test_answers, RPS_list):
-    RPS_by_class[actual].append(rps)
-
-# outputting the mean score associated with each match outcome in the test data
-for match_outcome, rps_scores in RPS_by_class.items():
-    mean_rps = np.mean(rps_scores)
-    print(f"Mean RPS when actual result = {match_outcome}: {mean_rps:.4f} "
-          f"({len(rps_scores)} matches)")
 
 
 # # classification report for classifier model
@@ -317,5 +358,32 @@ print("Best params:", random_search.best_params_)
 classifier_report = classification_report(classifier_test_answers, classifier_predicted_result)
 print("Classifier Report:",classifier_report, sep="\n")
 
+# # overfitting check - note that it still says accuracy
+# train_predictions = random_search.predict(training_input)
+# train_accuracy = accuracy_score(classifier_training_answers, train_predictions)
+# test_accuracy = accuracy_score(classifier_test_answers, classifier_predicted_result)
+
+# RPS Overfitting check
+train_prob_dist = random_search.predict_proba(training_input)
+train_rps = rps_score(classifier_training_answers.tolist(), train_prob_dist, classes_order=['A','D','H'])
+test_rps = rps_score(classifier_test_answers.tolist() if not isinstance(classifier_test_answers, list) else classifier_test_answers, prob_dist, classes_order=['A','D','H'])
+
+
+# cv score calculation - useful for part of the overfitting check
+best_index = random_search.best_index_
+cv_score_for_best_params = -random_search.cv_results_['mean_test_score'][best_index]
+print(random_search.cv_results_['mean_test_score'])
+#print(f"CV score (mean across folds) for best params: {cv_score_for_best_params}")
+
+
+
+# print(f"Train accuracy: {train_accuracy:.4f}")
+# print(f"Test accuracy:  {test_accuracy:.4f}")
+
+print(f"Train RPS: {train_rps:.4f}")
+print(f"Test RPS:  {test_rps:.4f}")
+print(f"CV RPS:    {cv_score_for_best_params:.4f}")
+
+print("Model classes_ order:", random_search.best_estimator_.named_steps['model'].classes_)
 
 # final part is to plot graphs of these associated findings-------~~~~~~~~~~~~~~~~~~~~~~~~
