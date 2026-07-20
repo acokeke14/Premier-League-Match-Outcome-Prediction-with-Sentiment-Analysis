@@ -168,9 +168,9 @@ predicted_goal_difference = regressor_pipeline.predict(test_input)
 # # Turn a predicted goal difference into a match result
 #
 def goal_difference_to_result(predicted_difference):
-    if predicted_difference > 0.25:
+    if predicted_difference > 0.5:
         return "H"
-    elif predicted_difference < -0.25:
+    elif predicted_difference < -0.5:
         return "A"
     return "D"
 
