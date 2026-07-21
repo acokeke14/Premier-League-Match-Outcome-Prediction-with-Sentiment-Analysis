@@ -342,8 +342,8 @@ print(f"\nModel-seed check results written to {model_seed_csv_filename}")
 #
 # search_seed_csv_filename = "top5_rf_regressor_results_search_seed_check.csv"
 #
-# fixed_fieldnames_model = [
-#     'model_random_state', 'rank', 'cv_mse',
+# fixed_fieldnames_search = [
+#     'search_random_state', 'rank', 'cv_mse',
 #     'train_mse', 'train_rmse', 'train_mae', 'train_r2',
 #     'test_mse', 'test_rmse', 'test_mae', 'test_r2',
 #     'accuracy',
