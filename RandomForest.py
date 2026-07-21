@@ -1,3 +1,4 @@
+import random
 
 # load in the relevant packages
 
@@ -10,7 +11,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 
-from sklearn.model_selection import RandomizedSearchCV
+from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit
 from scipy.stats import randint
 
 from sklearn.metrics import (
@@ -147,10 +148,11 @@ classifier_pipeline = Pipeline(steps=[
 regressor_pipeline = Pipeline(steps=[
     ("preprocessing", preprocessing),
     ("model", RandomForestRegressor(
-        n_estimators=2,
+        n_estimators=500,
         min_samples_leaf=5,
         random_state=42,
         n_jobs=-1,
+
     )),
 ])
 
@@ -196,20 +198,38 @@ rps_scorer = make_scorer(
 # next step is to define the relevant parameters for cross-validation
 
 param_dist = {
-    'model__n_estimators': randint(100, 105),
-    'model__max_depth': [3],
-    'model__min_samples_split': randint(2, 5),
-    'model__min_samples_leaf': randint(3, 5),
-    'model__max_features': ['sqrt'],
-    'model__bootstrap': [True]
+    'model__n_estimators': randint(100, 600), # number of trees
+    'model__max_depth': [3, 5, 7, None], # max depth
+    'model__min_samples_split': randint(2, 20), # minimum samples at a node required to split it
+    'model__min_samples_leaf': randint(1, 15), # minimum samples required at a leaf
+    'model__max_features': ['sqrt', 'log2', 0.5, None],
+    'model__min_impurity_decrease': [0.0, 0.0005, 0.001, 0.005],
+    'model__bootstrap': [True],
+    'model__criterion': ["gini", "entropy"],
+    'model__max_samples': [0.5, 0.7, 0.9, None],
+
 }
 
-# 4. Set up RandomizedSearchCV for classifier. This optimizes the parameters for the classifier model
+# Set up RandomizedSearchCV for classifier. This optimizes the parameters for the classifier model
+time_series_cv = TimeSeriesSplit(n_splits=5)
+
+# class balance check
+for fold_number, (train_idx, val_idx) in enumerate(time_series_cv.split(training_input), start=1):
+    train_fold_labels = classifier_training_answers.iloc[train_idx]
+    val_fold_labels = classifier_training_answers.iloc[val_idx]
+
+    print(f"\n--- Fold {fold_number} ---")
+    print(f"Train size: {len(train_idx)}, Validation size: {len(val_idx)}")
+    print("Train label distribution:")
+    print(train_fold_labels.value_counts(normalize=True).round(3))
+    print("Validation label distribution:")
+    print(val_fold_labels.value_counts(normalize=True).round(3))
+
 random_search = RandomizedSearchCV(
     estimator=classifier_pipeline,
     param_distributions=param_dist,
     n_iter=100,          # number of parameter combinations to try
-    cv=5,                # 5-fold cross-validation
+    cv=time_series_cv,                # 5-fold cross-validation
     scoring=rps_scorer,  # or 'f1', 'roc_auc', 'neg_mean_squared_error', etc.
     verbose=2,
     random_state=42,
@@ -372,6 +392,8 @@ test_rps = rps_score(classifier_test_answers.tolist() if not isinstance(classifi
 # cv score calculation - useful for part of the overfitting check
 best_index = random_search.best_index_
 cv_score_for_best_params = -random_search.cv_results_['mean_test_score'][best_index]
+
+# gives you the mean RPS score for all candidate configurations from the random search
 print(random_search.cv_results_['mean_test_score'])
 #print(f"CV score (mean across folds) for best params: {cv_score_for_best_params}")
 

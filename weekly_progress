@@ -17,3 +17,10 @@ fully explore each of these options in their entirety. Whilst it is fewer ML alg
 thought, I think it will allow me to look into things more deeply. Have now made good progress into understanding
  Random forest and hope to have a prototypical model by the end of the week. Note that i plan to create both a
   classification and regressive model for each ML algorithm and compare their performance.
+
+ 20th July
+
+• have created preliminary model for random forest algorithm. I am now currently working on implementing the
+code to determine the optimal parameter configuration as well as feature importance and optimal feature set
+size. The subsequent steps will be to conduct the relevant data analysis on this and write it up into overleaf
+. I will also look to create the code for news article sourcing and sentiment analysis within the next week
