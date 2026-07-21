@@ -125,148 +125,26 @@ time_series_cv = TimeSeriesSplit(n_splits=5)
 # Search seed held FIXED - only the model's own internal random_state
 # (bootstrap sampling, feature subsampling per split) varies.
 
-FIXED_SEARCH_SEED = 42
-
-model_seeds_to_test = [42, 7, 123]
-
-model_seed_results_rows = []
-
-for model_seed in model_seeds_to_test:
-
-    print(f"\n{'='*60}")
-    print(f"MODEL SEED CHECK: model random_state = {model_seed}")
-    print(f"(search seed fixed at {FIXED_SEARCH_SEED})")
-    print(f"{'='*60}")
-
-    regressor_pipeline = Pipeline(steps=[
-        ("preprocessing", preprocessing),
-        ("model", RandomForestRegressor(
-            random_state=model_seed,
-            n_jobs=1,
-        )),
-    ])
-
-    random_search = RandomizedSearchCV(
-        estimator=regressor_pipeline,
-        param_distributions=param_dist,
-        n_iter=100,
-        cv=time_series_cv,
-        scoring='neg_mean_squared_error',
-        verbose=1,
-        random_state=FIXED_SEARCH_SEED,
-        n_jobs=-1
-    )
-
-    random_search.fit(training_input, regressor_training_answers)
-
-    print(f"\nModel seed {model_seed} completed. Moving to next...\n")
-
-    cv_results = random_search.cv_results_
-    n_candidates = len(cv_results['mean_test_score'])
-
-    candidate_scores = [(i, cv_results['mean_test_score'][i]) for i in range(n_candidates)]
-    candidate_scores.sort(key=lambda x: x[1], reverse=True)
-
-    top_5_indices = [idx for idx, score in candidate_scores[:5]]
-
-    for rank, idx in enumerate(top_5_indices, start=1):
-        params = cv_results['params'][idx]
-        cv_mse_for_this_candidate = -cv_results['mean_test_score'][idx]
-
-        candidate_pipeline = clone(regressor_pipeline)
-        candidate_pipeline.set_params(**params)
-        candidate_pipeline.fit(training_input, regressor_training_answers)
-
-        candidate_train_predictions = candidate_pipeline.predict(training_input)
-        candidate_test_predictions = candidate_pipeline.predict(test_input)
-
-        candidate_train_mse = mean_squared_error(regressor_training_answers, candidate_train_predictions)
-        candidate_train_rmse = candidate_train_mse ** 0.5
-        candidate_train_mae = mean_absolute_error(regressor_training_answers, candidate_train_predictions)
-        candidate_train_r2 = r2_score(regressor_training_answers, candidate_train_predictions)
-
-        candidate_test_mse = mean_squared_error(regressor_test_answers, candidate_test_predictions)
-        candidate_test_rmse = candidate_test_mse ** 0.5
-        candidate_test_mae = mean_absolute_error(regressor_test_answers, candidate_test_predictions)
-        candidate_test_r2 = r2_score(regressor_test_answers, candidate_test_predictions)
-
-        classification_metrics = classification_metrics_from_predictions(
-            test_actual_results, candidate_test_predictions
-        )
-
-        row = {
-            'model_random_state': model_seed,
-            'rank': rank,
-            'cv_mse': cv_mse_for_this_candidate,
-            'train_mse': candidate_train_mse,
-            'train_rmse': candidate_train_rmse,
-            'train_mae': candidate_train_mae,
-            'train_r2': candidate_train_r2,
-            'test_mse': candidate_test_mse,
-            'test_rmse': candidate_test_rmse,
-            'test_mae': candidate_test_mae,
-            'test_r2': candidate_test_r2,
-        }
-        row.update(classification_metrics)
-        row.update(params)
-
-        model_seed_results_rows.append(row)
-
-        print(f"\n--- Model seed {model_seed}, Rank {rank} (CV MSE: {cv_mse_for_this_candidate:.4f}) ---")
-        print(f"Params: {params}")
-        print(f"Train MAE: {candidate_train_mae:.4f}, Train RMSE: {candidate_train_rmse:.4f}, Train R2: {candidate_train_r2:.4f}")
-        print(f"Test MAE:  {candidate_test_mae:.4f}, Test RMSE:  {candidate_test_rmse:.4f}, Test R2:  {candidate_test_r2:.4f}")
-
-model_seed_csv_filename = "top5_rf_regressor_results_model_seed_check.csv"
-
-fixed_fieldnames_model = [
-    'model_random_state', 'rank', 'cv_mse',
-    'train_mse', 'train_rmse', 'train_mae', 'train_r2',
-    'test_mse', 'test_rmse', 'test_mae', 'test_r2',
-    'accuracy',
-    'A_precision', 'A_recall', 'A_f1',
-    'D_precision', 'D_recall', 'D_f1',
-    'H_precision', 'H_recall', 'H_f1',
-]
-hyperparameter_fieldnames_model = [
-    k for k in model_seed_results_rows[0].keys() if k not in fixed_fieldnames_model
-]
-fieldnames_model = fixed_fieldnames_model + hyperparameter_fieldnames_model
-
-with open(model_seed_csv_filename, mode='w', newline='', encoding='utf-8') as csv_file:
-    writer = csv.DictWriter(csv_file, fieldnames=fieldnames_model)
-    writer.writeheader()
-    for row in model_seed_results_rows:
-        writer.writerow(row)
-
-print(f"\nModel-seed check results written to {model_seed_csv_filename}")
-
-# # #===========================================================================================
-# # # PART 2: CV search-seed robustness check (runs second, separately)
-# # #===========================================================================================
-# # Model's own random_state held FIXED - only the RandomizedSearchCV seed
-# # (which candidates get sampled) varies.
+# FIXED_SEARCH_SEED = 42
 #
-# FIXED_MODEL_SEED = 42
+# model_seeds_to_test = [42, 7, 123]
 #
-# search_seeds_to_test = [42, 7, 123]
+# model_seed_results_rows = []
 #
-# search_seed_results_rows = []
-#
-# regressor_pipeline = Pipeline(steps=[
-#     ("preprocessing", preprocessing),
-#     ("model", RandomForestRegressor(
-#         random_state=FIXED_MODEL_SEED,
-#         n_jobs=1,
-#     )),
-# ])
-#
-# for search_seed in search_seeds_to_test:
+# for model_seed in model_seeds_to_test:
 #
 #     print(f"\n{'='*60}")
-#     print(f"SEARCH SEED CHECK: search random_state = {search_seed}")
-#     print(f"(model seed fixed at {FIXED_MODEL_SEED})")
+#     print(f"MODEL SEED CHECK: model random_state = {model_seed}")
+#     print(f"(search seed fixed at {FIXED_SEARCH_SEED})")
 #     print(f"{'='*60}")
+#
+#     regressor_pipeline = Pipeline(steps=[
+#         ("preprocessing", preprocessing),
+#         ("model", RandomForestRegressor(
+#             random_state=model_seed,
+#             n_jobs=1,
+#         )),
+#     ])
 #
 #     random_search = RandomizedSearchCV(
 #         estimator=regressor_pipeline,
@@ -275,13 +153,13 @@ print(f"\nModel-seed check results written to {model_seed_csv_filename}")
 #         cv=time_series_cv,
 #         scoring='neg_mean_squared_error',
 #         verbose=1,
-#         random_state=search_seed,
+#         random_state=FIXED_SEARCH_SEED,
 #         n_jobs=-1
 #     )
 #
 #     random_search.fit(training_input, regressor_training_answers)
 #
-#     print(f"\nSearch seed {search_seed} completed. Moving to next...\n")
+#     print(f"\nModel seed {model_seed} completed. Moving to next...\n")
 #
 #     cv_results = random_search.cv_results_
 #     n_candidates = len(cv_results['mean_test_score'])
@@ -317,7 +195,7 @@ print(f"\nModel-seed check results written to {model_seed_csv_filename}")
 #         )
 #
 #         row = {
-#             'search_random_state': search_seed,
+#             'model_random_state': model_seed,
 #             'rank': rank,
 #             'cv_mse': cv_mse_for_this_candidate,
 #             'train_mse': candidate_train_mse,
@@ -329,21 +207,20 @@ print(f"\nModel-seed check results written to {model_seed_csv_filename}")
 #             'test_mae': candidate_test_mae,
 #             'test_r2': candidate_test_r2,
 #         }
-
 #         row.update(classification_metrics)
 #         row.update(params)
 #
-#         search_seed_results_rows.append(row)
+#         model_seed_results_rows.append(row)
 #
-#         print(f"\n--- Search seed {search_seed}, Rank {rank} (CV MSE: {cv_mse_for_this_candidate:.4f}) ---")
+#         print(f"\n--- Model seed {model_seed}, Rank {rank} (CV MSE: {cv_mse_for_this_candidate:.4f}) ---")
 #         print(f"Params: {params}")
 #         print(f"Train MAE: {candidate_train_mae:.4f}, Train RMSE: {candidate_train_rmse:.4f}, Train R2: {candidate_train_r2:.4f}")
 #         print(f"Test MAE:  {candidate_test_mae:.4f}, Test RMSE:  {candidate_test_rmse:.4f}, Test R2:  {candidate_test_r2:.4f}")
 #
-# search_seed_csv_filename = "top5_rf_regressor_results_search_seed_check.csv"
+# model_seed_csv_filename = "top5_rf_regressor_results_model_seed_check.csv"
 #
-# fixed_fieldnames_search = [
-#     'search_random_state', 'rank', 'cv_mse',
+# fixed_fieldnames_model = [
+#     'model_random_state', 'rank', 'cv_mse',
 #     'train_mse', 'train_rmse', 'train_mae', 'train_r2',
 #     'test_mse', 'test_rmse', 'test_mae', 'test_r2',
 #     'accuracy',
@@ -351,19 +228,142 @@ print(f"\nModel-seed check results written to {model_seed_csv_filename}")
 #     'D_precision', 'D_recall', 'D_f1',
 #     'H_precision', 'H_recall', 'H_f1',
 # ]
-# hyperparameter_fieldnames_search = [
-#     k for k in search_seed_results_rows[0].keys() if k not in fixed_fieldnames_search
+# hyperparameter_fieldnames_model = [
+#     k for k in model_seed_results_rows[0].keys() if k not in fixed_fieldnames_model
 # ]
-# fieldnames_search = fixed_fieldnames_search + hyperparameter_fieldnames_search
+# fieldnames_model = fixed_fieldnames_model + hyperparameter_fieldnames_model
 #
-# with open(search_seed_csv_filename, mode='w', newline='', encoding='utf-8') as csv_file:
-#     writer = csv.DictWriter(csv_file, fieldnames=fieldnames_search)
+# with open(model_seed_csv_filename, mode='w', newline='', encoding='utf-8') as csv_file:
+#     writer = csv.DictWriter(csv_file, fieldnames=fieldnames_model)
 #     writer.writeheader()
-#     for row in search_seed_results_rows:
+#     for row in model_seed_results_rows:
 #         writer.writerow(row)
 #
-# print(f"\nSearch-seed check results written to {search_seed_csv_filename}")
+# print(f"\nModel-seed check results written to {model_seed_csv_filename}")
+
+# # #===========================================================================================
+# # # PART 2: CV search-seed robustness check (runs second, separately)
+# # #===========================================================================================
+# # Model's own random_state held FIXED - only the RandomizedSearchCV seed
+# # (which candidates get sampled) varies.
 #
-# print(f"\n{'='*60}")
-# print("BOTH ROBUSTNESS CHECKS COMPLETE")
-# print(f"{'='*60}")
+FIXED_MODEL_SEED = 42
+
+search_seeds_to_test = [42, 7, 123]
+
+search_seed_results_rows = []
+
+regressor_pipeline = Pipeline(steps=[
+    ("preprocessing", preprocessing),
+    ("model", RandomForestRegressor(
+        random_state=FIXED_MODEL_SEED,
+        n_jobs=1,
+    )),
+])
+
+for search_seed in search_seeds_to_test:
+
+    print(f"\n{'='*60}")
+    print(f"SEARCH SEED CHECK: search random_state = {search_seed}")
+    print(f"(model seed fixed at {FIXED_MODEL_SEED})")
+    print(f"{'='*60}")
+
+    random_search = RandomizedSearchCV(
+        estimator=regressor_pipeline,
+        param_distributions=param_dist,
+        n_iter=100,
+        cv=time_series_cv,
+        scoring='neg_mean_squared_error',
+        verbose=1,
+        random_state=search_seed,
+        n_jobs=-1
+    )
+
+    random_search.fit(training_input, regressor_training_answers)
+
+    print(f"\nSearch seed {search_seed} completed. Moving to next...\n")
+
+    cv_results = random_search.cv_results_
+    n_candidates = len(cv_results['mean_test_score'])
+
+    candidate_scores = [(i, cv_results['mean_test_score'][i]) for i in range(n_candidates)]
+    candidate_scores.sort(key=lambda x: x[1], reverse=True)
+
+    top_5_indices = [idx for idx, score in candidate_scores[:5]]
+
+    for rank, idx in enumerate(top_5_indices, start=1):
+        params = cv_results['params'][idx]
+        cv_mse_for_this_candidate = -cv_results['mean_test_score'][idx]
+
+        candidate_pipeline = clone(regressor_pipeline)
+        candidate_pipeline.set_params(**params)
+        candidate_pipeline.fit(training_input, regressor_training_answers)
+
+        candidate_train_predictions = candidate_pipeline.predict(training_input)
+        candidate_test_predictions = candidate_pipeline.predict(test_input)
+
+        candidate_train_mse = mean_squared_error(regressor_training_answers, candidate_train_predictions)
+        candidate_train_rmse = candidate_train_mse ** 0.5
+        candidate_train_mae = mean_absolute_error(regressor_training_answers, candidate_train_predictions)
+        candidate_train_r2 = r2_score(regressor_training_answers, candidate_train_predictions)
+
+        candidate_test_mse = mean_squared_error(regressor_test_answers, candidate_test_predictions)
+        candidate_test_rmse = candidate_test_mse ** 0.5
+        candidate_test_mae = mean_absolute_error(regressor_test_answers, candidate_test_predictions)
+        candidate_test_r2 = r2_score(regressor_test_answers, candidate_test_predictions)
+
+        classification_metrics = classification_metrics_from_predictions(
+            test_actual_results, candidate_test_predictions
+        )
+
+        row = {
+            'search_random_state': search_seed,
+            'rank': rank,
+            'cv_mse': cv_mse_for_this_candidate,
+            'train_mse': candidate_train_mse,
+            'train_rmse': candidate_train_rmse,
+            'train_mae': candidate_train_mae,
+            'train_r2': candidate_train_r2,
+            'test_mse': candidate_test_mse,
+            'test_rmse': candidate_test_rmse,
+            'test_mae': candidate_test_mae,
+            'test_r2': candidate_test_r2,
+        }
+
+        row.update(classification_metrics)
+        row.update(params)
+
+        search_seed_results_rows.append(row)
+
+        print(f"\n--- Search seed {search_seed}, Rank {rank} (CV MSE: {cv_mse_for_this_candidate:.4f}) ---")
+        print(f"Params: {params}")
+        print(f"Train MAE: {candidate_train_mae:.4f}, Train RMSE: {candidate_train_rmse:.4f}, Train R2: {candidate_train_r2:.4f}")
+        print(f"Test MAE:  {candidate_test_mae:.4f}, Test RMSE:  {candidate_test_rmse:.4f}, Test R2:  {candidate_test_r2:.4f}")
+
+search_seed_csv_filename = "top5_rf_regressor_results_search_seed_check.csv"
+
+fixed_fieldnames_search = [
+    'search_random_state', 'rank', 'cv_mse',
+    'train_mse', 'train_rmse', 'train_mae', 'train_r2',
+    'test_mse', 'test_rmse', 'test_mae', 'test_r2',
+    'accuracy',
+    'A_precision', 'A_recall', 'A_f1',
+    'D_precision', 'D_recall', 'D_f1',
+    'H_precision', 'H_recall', 'H_f1',
+]
+hyperparameter_fieldnames_search = [
+    k for k in search_seed_results_rows[0].keys() if k not in fixed_fieldnames_search
+]
+fieldnames_search = fixed_fieldnames_search + hyperparameter_fieldnames_search
+
+with open(search_seed_csv_filename, mode='w', newline='', encoding='utf-8') as csv_file:
+    writer = csv.DictWriter(csv_file, fieldnames=fieldnames_search)
+    writer.writeheader()
+    for row in search_seed_results_rows:
+        writer.writerow(row)
+
+print(f"\nSearch-seed check results written to {search_seed_csv_filename}")
+
+print(f"\n{'='*60}")
+print("BOTH ROBUSTNESS CHECKS COMPLETE")
+print(f"{'='*60}")
