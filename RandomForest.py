@@ -199,9 +199,9 @@ rps_scorer = make_scorer(
 
 param_dist = {
     'model__n_estimators': randint(100, 600), # number of trees
-    'model__max_depth': [3, 5, 7, None], # max depth
+    'model__max_depth': [3, 5, 7], # max depth
     'model__min_samples_split': randint(2, 20), # minimum samples at a node required to split it
-    'model__min_samples_leaf': randint(1, 15), # minimum samples required at a leaf
+    'model__min_samples_leaf': randint(5, 15), # minimum samples required at a leaf
     'model__max_features': ['sqrt', 'log2', 0.5, None],
     'model__min_impurity_decrease': [0.0, 0.0005, 0.001, 0.005],
     'model__bootstrap': [True],
@@ -240,7 +240,113 @@ random_search = RandomizedSearchCV(
 #----------------------------------------------------------------------------
 # classifier training - fit the RandomizedSearchCV, not the raw pipeline
 random_search.fit(training_input, classifier_training_answers)
+#--------------------------------------------------------------------
 
+import csv
+from sklearn.base import clone
+
+# ------------------------------------------------------------------
+# Extract top 5 candidates by CV RPS (mean_test_score is negated RPS,
+# so higher stored value = lower actual RPS = better)
+# ------------------------------------------------------------------
+
+cv_results = random_search.cv_results_
+n_candidates = len(cv_results['mean_test_score'])
+
+# pair up (index, mean_test_score) and sort descending (best first)
+candidate_scores = [(i, cv_results['mean_test_score'][i]) for i in range(n_candidates)]
+candidate_scores.sort(key=lambda x: x[1], reverse=True)
+
+top_5_indices = [idx for idx, score in candidate_scores[:5]]
+
+# ------------------------------------------------------------------
+# For each of the top 5, refit on the full training set and evaluate
+# ------------------------------------------------------------------
+
+results_rows = []
+
+for rank, idx in enumerate(top_5_indices, start=1):
+    params = cv_results['params'][idx]
+    cv_rps_for_this_candidate = -cv_results['mean_test_score'][idx]  # un-negate
+
+    # clone the pipeline so each candidate gets a fresh, independent model
+    candidate_pipeline = clone(classifier_pipeline)
+    candidate_pipeline.set_params(**params)
+    candidate_pipeline.fit(training_input, classifier_training_answers)
+
+    # predictions on test set
+    candidate_test_predictions = candidate_pipeline.predict(test_input)
+    candidate_test_proba = candidate_pipeline.predict_proba(test_input)
+
+    # predictions on training set (for train RPS, useful for overfitting check)
+    candidate_train_proba = candidate_pipeline.predict_proba(training_input)
+
+    # RPS scores
+    candidate_train_rps = rps_score(
+        classifier_training_answers.tolist(), candidate_train_proba, classes_order=['A', 'D', 'H']
+    )
+    candidate_test_rps = rps_score(
+        classifier_test_answers.tolist(), candidate_test_proba, classes_order=['A', 'D', 'H']
+    )
+
+    # classification report as a dict, so we can pull out per-class metrics
+    report_dict = classification_report(
+        classifier_test_answers, candidate_test_predictions, output_dict=True
+    )
+
+    # build the row - starts with rank/scores, then unpacks each hyperparameter
+    # into its own column via **params
+    row = {
+        'rank': rank,
+        'cv_rps': cv_rps_for_this_candidate,
+        'train_rps': candidate_train_rps,
+        'test_rps': candidate_test_rps,
+        'accuracy': report_dict['accuracy'],
+        'A_precision': report_dict['A']['precision'],
+        'A_recall': report_dict['A']['recall'],
+        'A_f1': report_dict['A']['f1-score'],
+        'D_precision': report_dict['D']['precision'],
+        'D_recall': report_dict['D']['recall'],
+        'D_f1': report_dict['D']['f1-score'],
+        'H_precision': report_dict['H']['precision'],
+        'H_recall': report_dict['H']['recall'],
+        'H_f1': report_dict['H']['f1-score'],
+    }
+    row.update(params)  # adds one column per hyperparameter, e.g. model__max_depth
+
+    results_rows.append(row)
+
+    print(f"\n--- Rank {rank} (CV RPS: {cv_rps_for_this_candidate:.4f}) ---")
+    print(f"Params: {params}")
+    print(f"Train RPS: {candidate_train_rps:.4f}, Test RPS: {candidate_test_rps:.4f}")
+    print(classification_report(classifier_test_answers, candidate_test_predictions))
+
+# ------------------------------------------------------------------
+# Write results to CSV
+# ------------------------------------------------------------------
+
+csv_filename = "top5_rf_classifier_results_seed42.csv"
+
+# fixed columns first, then hyperparameter columns (pulled dynamically from
+# the first result's params, so this stays correct if param_dist changes)
+fixed_fieldnames = [
+    'rank', 'cv_rps', 'train_rps', 'test_rps', 'accuracy',
+    'A_precision', 'A_recall', 'A_f1',
+    'D_precision', 'D_recall', 'D_f1',
+    'H_precision', 'H_recall', 'H_f1',
+]
+hyperparameter_fieldnames = list(cv_results['params'][top_5_indices[0]].keys())
+fieldnames = fixed_fieldnames + hyperparameter_fieldnames
+
+with open(csv_filename, mode='w', newline='', encoding='utf-8') as csv_file:
+    writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
+    writer.writeheader()
+    for row in results_rows:
+        writer.writerow(row)
+
+print(f"\nTop 5 results written to {csv_filename}")
+
+#---------------------------------------------------------------------
 # use the best estimator found by the search for predictions
 classifier_predicted_result = random_search.predict(test_input)
 prob_dist = random_search.predict_proba(test_input)
