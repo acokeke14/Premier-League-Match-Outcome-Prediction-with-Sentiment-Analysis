@@ -13,7 +13,8 @@ from sklearn.base import clone
 from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit
 from scipy.stats import randint
 
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.metrics import (mean_absolute_error, mean_squared_error, r2_score, accuracy_score,
+                             precision_recall_fscore_support)
 
 #---------------------------------------------------------------------------------------------------------
 # data processing
@@ -52,6 +53,8 @@ print(f"Removed {rows_removed} matches with incomplete rolling-average history "
 
 feature_data = match_data[feature_columns].copy()
 goal_differences = match_data[regressor_output_column].copy()
+actual_results = match_data["full_time_result"].copy()
+
 
 separation_point = int(len(match_data) * 0.8)
 
@@ -61,6 +64,9 @@ test_input = feature_data[separation_point:]
 regressor_training_answers = goal_differences[:separation_point]
 regressor_test_answers = goal_differences[separation_point:]
 
+training_actual_results = actual_results[:separation_point]
+test_actual_results = actual_results[separation_point:]
+
 #---------------------------------------------------------------------------------------------------------
 # preprocessing
 
@@ -68,6 +74,33 @@ preprocessing = ColumnTransformer(transformers=[
     ("numeric_stats", "passthrough", numeric_stat_columns),
     ("team_names", OneHotEncoder(handle_unknown="ignore"), team_name_columns),
 ])
+
+def goal_difference_to_result(predicted_difference):
+    if predicted_difference > 0.5:
+        return "H"
+    elif predicted_difference < -0.5:
+        return "A"
+    return "D"
+
+RESULT_CLASSES = ["A", "D", "H"]  # alphabetical, matches classifier's classes_order convention
+
+def classification_metrics_from_predictions(true_labels, predicted_differences):
+    """Converts predicted goal differences to H/D/A via the threshold rule, then computes
+    accuracy plus per-class precision/recall/F1 in the same column layout as the classifier CSVs."""
+    predicted_labels = [goal_difference_to_result(pred) for pred in predicted_differences]
+
+    accuracy = accuracy_score(true_labels, predicted_labels)
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        true_labels, predicted_labels, labels=RESULT_CLASSES, zero_division=0
+    )
+
+    metrics = {"accuracy": accuracy}
+    for idx, cls in enumerate(RESULT_CLASSES):
+        metrics[f"{cls}_precision"] = precision[idx]
+        metrics[f"{cls}_recall"] = recall[idx]
+        metrics[f"{cls}_f1"] = f1[idx]
+
+    return metrics
 
 #------------------------------------------------------------------------------------------------------
 # shared parameter search space for both checks
@@ -157,6 +190,10 @@ for model_seed in model_seeds_to_test:
         candidate_test_mae = mean_absolute_error(regressor_test_answers, candidate_test_predictions)
         candidate_test_r2 = r2_score(regressor_test_answers, candidate_test_predictions)
 
+        classification_metrics = classification_metrics_from_predictions(
+            test_actual_results, candidate_test_predictions
+        )
+
         row = {
             'model_random_state': model_seed,
             'rank': rank,
@@ -170,6 +207,7 @@ for model_seed in model_seeds_to_test:
             'test_mae': candidate_test_mae,
             'test_r2': candidate_test_r2,
         }
+        row.update(classification_metrics)
         row.update(params)
 
         model_seed_results_rows.append(row)
@@ -185,6 +223,10 @@ fixed_fieldnames_model = [
     'model_random_state', 'rank', 'cv_mse',
     'train_mse', 'train_rmse', 'train_mae', 'train_r2',
     'test_mse', 'test_rmse', 'test_mae', 'test_r2',
+    'accuracy',
+    'A_precision', 'A_recall', 'A_f1',
+    'D_precision', 'D_recall', 'D_f1',
+    'H_precision', 'H_recall', 'H_f1',
 ]
 hyperparameter_fieldnames_model = [
     k for k in model_seed_results_rows[0].keys() if k not in fixed_fieldnames_model
@@ -199,9 +241,9 @@ with open(model_seed_csv_filename, mode='w', newline='', encoding='utf-8') as cs
 
 print(f"\nModel-seed check results written to {model_seed_csv_filename}")
 
-# #===========================================================================================
-# # PART 2: CV search-seed robustness check (runs second, separately)
-# #===========================================================================================
+# # #===========================================================================================
+# # # PART 2: CV search-seed robustness check (runs second, separately)
+# # #===========================================================================================
 # # Model's own random_state held FIXED - only the RandomizedSearchCV seed
 # # (which candidates get sampled) varies.
 #
@@ -270,6 +312,10 @@ print(f"\nModel-seed check results written to {model_seed_csv_filename}")
 #         candidate_test_mae = mean_absolute_error(regressor_test_answers, candidate_test_predictions)
 #         candidate_test_r2 = r2_score(regressor_test_answers, candidate_test_predictions)
 #
+#         classification_metrics = classification_metrics_from_predictions(
+#             test_actual_results, candidate_test_predictions
+#         )
+#
 #         row = {
 #             'search_random_state': search_seed,
 #             'rank': rank,
@@ -283,6 +329,8 @@ print(f"\nModel-seed check results written to {model_seed_csv_filename}")
 #             'test_mae': candidate_test_mae,
 #             'test_r2': candidate_test_r2,
 #         }
+
+#         row.update(classification_metrics)
 #         row.update(params)
 #
 #         search_seed_results_rows.append(row)
@@ -294,10 +342,14 @@ print(f"\nModel-seed check results written to {model_seed_csv_filename}")
 #
 # search_seed_csv_filename = "top5_rf_regressor_results_search_seed_check.csv"
 #
-# fixed_fieldnames_search = [
-#     'search_random_state', 'rank', 'cv_mse',
+# fixed_fieldnames_model = [
+#     'model_random_state', 'rank', 'cv_mse',
 #     'train_mse', 'train_rmse', 'train_mae', 'train_r2',
 #     'test_mse', 'test_rmse', 'test_mae', 'test_r2',
+#     'accuracy',
+#     'A_precision', 'A_recall', 'A_f1',
+#     'D_precision', 'D_recall', 'D_f1',
+#     'H_precision', 'H_recall', 'H_f1',
 # ]
 # hyperparameter_fieldnames_search = [
 #     k for k in search_seed_results_rows[0].keys() if k not in fixed_fieldnames_search
