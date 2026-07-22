@@ -97,14 +97,14 @@ def goal_difference_to_result(predicted_difference):
 regressor_pipeline = Pipeline(steps=[
     ("preprocessing", preprocessing),
     ("model", RandomForestRegressor(
-        n_estimators=205,
+        n_estimators=449,
         max_depth=7,
         min_samples_split=14,
-        min_samples_leaf=6,
+        min_samples_leaf=5,
         max_features='log2',
         min_impurity_decrease=0.005,
         bootstrap=True,
-        max_samples=0.7,
+        max_samples=None,
         criterion='squared_error',
         random_state=42,           # makes results reproducible
         n_jobs=-1,                 # use all available CPU cores

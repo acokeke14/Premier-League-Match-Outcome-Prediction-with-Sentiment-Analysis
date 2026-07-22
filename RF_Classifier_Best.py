@@ -78,17 +78,17 @@ preprocessing = ColumnTransformer(transformers=[
 classifier_pipeline = Pipeline(steps=[
     ("preprocessing", preprocessing),
     ("model", RandomForestClassifier(
-        n_estimators=488,
-        max_depth=7,
-        min_samples_split=6,
+        n_estimators=502,
+        max_depth=5,
+        min_samples_split=2,
         min_samples_leaf=5,
-        max_features='log2',
-        min_impurity_decrease=0.001,
+        max_features=0.5,
+        min_impurity_decrease=0.005,
         bootstrap=True,
-        max_samples=None,
+        max_samples=0.5,
         criterion='entropy',
         class_weight="balanced",   # accounts for uneven numbers of H/D/A results
-        random_state=42,           # makes results reproducible
+        random_state=123,           # makes results reproducible
         n_jobs=-1,                 # use all available CPU cores
     )),
 ])
