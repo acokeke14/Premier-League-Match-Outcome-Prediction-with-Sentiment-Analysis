@@ -114,7 +114,7 @@ ordered_corr_matrix = corr_matrix[np.ix_(leaf_order, leaf_order)]
 
 # --- heatmap
 fig, ax = plt.subplots(figsize=(10, 8))
-im = ax.imshow(corr_matrix, cmap="coolwarm", vmin=-1, vmax=1)
+im = ax.imshow(ordered_corr_matrix, cmap="coolwarm", vmin=-1, vmax=1)
 ax.set_xticks(range(len(ordered_labels)))
 ax.set_yticks(range(len(ordered_labels)))
 ax.set_xticklabels(ordered_labels, rotation=90, fontsize=6)
