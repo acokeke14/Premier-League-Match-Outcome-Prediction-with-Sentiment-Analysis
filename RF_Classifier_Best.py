@@ -71,7 +71,9 @@ classifier_training_answers = match_results[:separation_point]
 classifier_test_answers = match_results[separation_point:]
 #----------------------------------------------------------------------------------------------
 # correlation clustering: identify groups of correlated numeric features
-
+# key definitons
+correlation_threshold = 0.7
+distance_threshold = 1 - correlation_threshold
 # carries out spearman correlation on the numeric stat columns from the dataset
 correlation_result = spearmanr(training_input[numeric_stat_columns])
 
@@ -97,29 +99,33 @@ linkage_matrix = hierarchy.ward(condensed_distance) # record of merge history
 
 # dendrogram
 fig, ax = plt.subplots(figsize=(12, 6))
-hierarchy.dendrogram(linkage_matrix, labels=numeric_stat_columns, ax=ax, leaf_rotation=90)
+dendro = hierarchy.dendrogram(linkage_matrix, labels=numeric_stat_columns, ax=ax, leaf_rotation=90,
+                     color_threshold=distance_threshold)
+ax.axhline(y=distance_threshold, color="grey", linestyle="--", linewidth=1)
 ax.set_title("Hierarchical clustering of numeric features (Spearman correlation distance)")
 ax.set_ylabel("Distance (1 - |Spearman r|)")
 fig.tight_layout()
 fig.savefig("feature_correlation_dendrogram.png", dpi=200)
 plt.close(fig)
 
+leaf_order = dendro["leaves"]
+ordered_labels = [numeric_stat_columns[i] for i in leaf_order]
+ordered_corr_matrix = corr_matrix[np.ix_(leaf_order, leaf_order)]
+
 # --- heatmap
 fig, ax = plt.subplots(figsize=(10, 8))
 im = ax.imshow(corr_matrix, cmap="coolwarm", vmin=-1, vmax=1)
-ax.set_xticks(range(len(numeric_stat_columns)))
-ax.set_yticks(range(len(numeric_stat_columns)))
-ax.set_xticklabels(numeric_stat_columns, rotation=90)
-ax.set_yticklabels(numeric_stat_columns)
+ax.set_xticks(range(len(ordered_labels)))
+ax.set_yticks(range(len(ordered_labels)))
+ax.set_xticklabels(ordered_labels, rotation=90, fontsize=6)
+ax.set_yticklabels(ordered_labels, fontsize=6)
 fig.colorbar(im, ax=ax, label="Spearman correlation")
 ax.set_title("Correlation matrix - numeric rolling-average features")
 fig.tight_layout()
 fig.savefig("feature_correlation_heatmap.png", dpi=200)
 plt.close(fig)
 
-# key definitons
-CORRELATION_THRESHOLD = 0.7
-distance_threshold = 1 - CORRELATION_THRESHOLD
+
 
 # cuts the dendogram at a distance 0.3. Any features that merged at that distance or less have the same
 # cluster id
@@ -140,7 +146,7 @@ for members in feature_clusters.values():
         standalone_numeric_features.append(members[0])
 
 # prints correlated groups and standalone columns
-print(f"\nCorrelation clustering (threshold |r| > {CORRELATION_THRESHOLD}):")
+print(f"\nCorrelation clustering (threshold |r| > {correlation_threshold}):")
 for group in correlated_groups:
     print(f"  Correlated group: {group}")
 print(f"{len(correlated_groups)} correlated group(s) found, "
