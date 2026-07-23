@@ -98,9 +98,9 @@ regressor_pipeline = Pipeline(steps=[
     ("preprocessing", preprocessing),
     ("model", RandomForestRegressor(
         n_estimators=449,
-        max_depth=7,
+        max_depth=7, # 7 is actual value, 3 is the overregualrized version
         min_samples_split=14,
-        min_samples_leaf=5,
+        min_samples_leaf=5, # 5 is actual value, 25 is the overregualrized version
         max_features='log2',
         min_impurity_decrease=0.005,
         bootstrap=True,
@@ -135,11 +135,31 @@ test_rmse = test_mse ** 0.5
 test_mae = mean_absolute_error(regressor_test_answers, regressor_test_predictions)
 test_r2 = r2_score(regressor_test_answers, regressor_test_predictions)
 
+baseline_prediction = regressor_training_answers.mean()
+
+# predict the mean goal difference value for every match in both sets
+baseline_train_predictions = [baseline_prediction] * len(regressor_training_answers)
+baseline_test_predictions = [baseline_prediction] * len(regressor_test_answers)
+
+baseline_train_mse = mean_squared_error(regressor_training_answers, baseline_train_predictions)
+baseline_train_rmse = baseline_train_mse ** 0.5
+baseline_train_mae = mean_absolute_error(regressor_training_answers, baseline_train_predictions)
+baseline_train_r2 = r2_score(regressor_training_answers, baseline_train_predictions)
+
+baseline_test_mse = mean_squared_error(regressor_test_answers, baseline_test_predictions)
+baseline_test_rmse = baseline_test_mse ** 0.5
+baseline_test_mae = mean_absolute_error(regressor_test_answers, baseline_test_predictions)
+baseline_test_r2 = r2_score(regressor_test_answers, baseline_test_predictions)
+
+
 print(f"Train MSE: {train_mse:.4f}, Train RMSE: {train_rmse:.4f}, "
       f"Train MAE: {train_mae:.4f}, Train R2: {train_r2:.4f}")
 print(f"Test MSE:  {test_mse:.4f}, Test RMSE:  {test_rmse:.4f}, "
       f"Test MAE:  {test_mae:.4f}, Test R2:  {test_r2:.4f}")
-
+print(f"Baseline Train MSE: {baseline_train_mse:.4f}, Train RMSE: {baseline_train_rmse:.4f}, "
+      f"Train MAE: {baseline_train_mae:.4f}, Train R2: {baseline_train_r2:.4f}")
+print(f"Baseline Test MSE:  {baseline_test_mse:.4f}, Test RMSE:  {baseline_test_rmse:.4f}, "
+      f"Test MAE:  {baseline_test_mae:.4f}, Test R2:  {baseline_test_r2:.4f}")
 #---------------------------------------------------------------------------------------------------------
 # evaluation: classification-report-style comparison, via the threshold rule
 
