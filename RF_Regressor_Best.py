@@ -276,111 +276,98 @@ regressor_classification_report = classification_report(test_actual_results, tes
 print("Classification Report (via threshold rule):", regressor_classification_report, sep="\n")
 
 #-----------------------------------------------------------------------------------------------
-# # permutation importance
-#
-#
-# from sklearn.metrics import accuracy_score
-#
-# N_REPEATS = 50          # more repeats -> more stable estimate, at linear extra cost
-# RANDOM_STATE = 42
-#
-# def grouped_permutation_importance(pipeline, X, y_true, groups, classes_order,
-#                                     n_repeats=N_REPEATS, random_state=RANDOM_STATE):
-#
-#     rng = np.random.default_rng(random_state)
-#     y_true_list = y_true.tolist()
-#     n_rows = len(X)
-#
-#     baseline_proba = pipeline.predict_proba(X)
-#     baseline_mse = mean_squared_error(y_true_list, baseline_proba, classes_order=classes_order)
-#     baseline_preds = np.array(classes_order)[np.argmax(baseline_proba, axis=1)]
-#     baseline_accuracy = accuracy_score(y_true_list, baseline_preds)
-#
-#     results = []
-#     for group in groups:
-#         repeat_mse = []
-#         repeat_accuracy = []
-#         for _ in range(n_repeats):
-#             shuffle_idx = rng.permutation(n_rows)
-#             X_shuffled = X.copy()
-#             # shuffle every column in the group using the SAME index order, so their
-#             # mutual correlation structure survives the shuffle - only their relationship
-#             # to the target and to the rest of the features is broken
-#             X_shuffled.loc[:, group] = X.loc[:, group].values[shuffle_idx]
-#
-#             shuffled_proba = pipeline.predict_proba(X_shuffled)
-#             repeat_mse.append(mean_squared_error(y_true_list, shuffled_proba, classes_order=classes_order))
-#
-#             shuffled_preds = np.array(classes_order)[np.argmax(shuffled_proba, axis=1)]
-#             repeat_accuracy.append(accuracy_score(y_true_list, shuffled_preds))
-#
-#         repeat_mse = np.array(repeat_mse)
-#         repeat_accuracy = np.array(repeat_accuracy)
-#
-#         results.append({
-#             "feature_group": ", ".join(group),
-#             "n_features_in_group": len(group),
-#             "baseline_rps": baseline_mse,
-#             "mean_shuffled_rps": repeat_mse.mean(),
-#             "rps_importance_mean": repeat_mse.mean() - baseline_mse,   # MSE: higher = worse, so this is
-#             # positive when the group matters
-#             "rps_importance_std": repeat_mse.std(ddof=1),
-#             "baseline_accuracy": baseline_accuracy,
-#             "mean_shuffled_accuracy": repeat_accuracy.mean(),
-#             "accuracy_importance_mean": baseline_accuracy - repeat_accuracy.mean(),  # accuracy: higher = better, so this is positive when the group matters
-#             "accuracy_importance_std": repeat_accuracy.std(ddof=1),
-#         })
-#
-#     return pd.DataFrame(results)
-#
-# permutation_importance_results = grouped_permutation_importance(
-#     pipeline=regressor_pipeline,
-#     X=test_input,
-#     y_true=regressor_test_answers,
-#     groups=permutation_groups,
-#     classes_order=['A', 'D', 'H'],
-# )
-#
-# # rank by RPS importance (primary metric) - most important group first
-# permutation_importance_results = permutation_importance_results.sort_values(
-#     "rps_importance_mean", ascending=False
-# ).reset_index(drop=True)
-#
-# print(f"\nGrouped permutation importance ({N_REPEATS} repeats per group, test set):")
-# print(permutation_importance_results.to_string(index=False))
-#
-#
-# from scipy import stats
-# from statsmodels.stats.multitest import multipletests
-#
-# def add_significance_test(results_df, n_repeats=N_REPEATS):
-#     # one-sample t-test: is the mean importance significantly different from 0?
-#     standard_error = results_df["rps_importance_std"] / np.sqrt(n_repeats)
-#     t_statistic = results_df["rps_importance_mean"] / standard_error
-#
-#     # 1 sided test p-value < 0.05 as standard
-#     results_df["p_value"] = 1 - stats.t.cdf(t_statistic, df=n_repeats - 1)
-#     results_df["significant_at_05_uncorrected"] = results_df["p_value"] < 0.05
-#
-#
-#
-#     rejected, p_adjusted, _, _ = multipletests(results_df["p_value"], alpha=0.05, method="fdr_bh")
-#     results_df["p_value_fdr_adjusted"] = p_adjusted
-#     results_df["significant_at_05_fdr"] = rejected
-#
-#     return results_df
-#
-# permutation_importance_results = add_significance_test(permutation_importance_results)
-#
-# PRACTICAL_EFFECT_FLOOR_PCT = 0.1
-#
-# permutation_importance_results["importance_pct_of_baseline"] = (
-#     permutation_importance_results["rps_importance_mean"]
-#     / permutation_importance_results["baseline_rps"] * 100
-# )
-# permutation_importance_results["practically_important"] = (
-#     permutation_importance_results["significant_at_05_fdr"]
-#     & (permutation_importance_results["importance_pct_of_baseline"] > PRACTICAL_EFFECT_FLOOR_PCT)
-# )
-#
-# permutation_importance_results.to_csv("regression_permutation_importance_classifier.csv", index=False)
+#-----------------------------------------------------------------------------------------------
+# grouped permutation importance (regressor version: MSE as primary metric, R2 as secondary
+
+N_REPEATS = 50          # more repeats -> more stable estimate, at linear extra cost
+RANDOM_STATE = 42
+
+def grouped_permutation_importance_regressor(pipeline, X, y_true, groups,
+                                              n_repeats=N_REPEATS, random_state=RANDOM_STATE):
+    """
+    pipeline: fitted sklearn Pipeline (preprocessing + regressor)
+    X:        test features, as a DataFrame with the ORIGINAL (pre-encoding) columns
+    y_true:   test target (regressor_test_answers, i.e. goal_difference)
+    groups:   list of column-name lists - each inner list is shuffled together as one unit
+    """
+    rng = np.random.default_rng(random_state)
+    n_rows = len(X)
+
+    baseline_preds = pipeline.predict(X)
+    baseline_mse = mean_squared_error(y_true, baseline_preds)
+    baseline_r2 = r2_score(y_true, baseline_preds)
+
+    results = []
+    for group in groups:
+        repeat_mse = []
+        repeat_r2 = []
+        for _ in range(n_repeats):
+            shuffle_idx = rng.permutation(n_rows)
+            X_shuffled = X.copy()
+            X_shuffled.loc[:, group] = X.loc[:, group].values[shuffle_idx]
+
+            shuffled_preds = pipeline.predict(X_shuffled)
+            repeat_mse.append(mean_squared_error(y_true, shuffled_preds))
+            repeat_r2.append(r2_score(y_true, shuffled_preds))
+
+        repeat_mse = np.array(repeat_mse)
+        repeat_r2 = np.array(repeat_r2)
+
+        results.append({
+            "feature_group": ", ".join(group),
+            "n_features_in_group": len(group),
+            "baseline_mse": baseline_mse,
+            "mean_shuffled_mse": repeat_mse.mean(),
+            "mse_importance_mean": repeat_mse.mean() - baseline_mse,
+            "mse_importance_std": repeat_mse.std(ddof=1),
+            "baseline_r2": baseline_r2,
+            "mean_shuffled_r2": repeat_r2.mean(),
+            "r2_importance_mean": baseline_r2 - repeat_r2.mean(),
+            "r2_importance_std": repeat_r2.std(ddof=1),
+        })
+
+    return pd.DataFrame(results)
+
+permutation_importance_results = grouped_permutation_importance_regressor(
+    pipeline=regressor_pipeline,
+    X=test_input,
+    y_true=regressor_test_answers,
+    groups=permutation_groups,
+)
+
+permutation_importance_results = permutation_importance_results.sort_values(
+    "mse_importance_mean", ascending=False
+).reset_index(drop=True)
+
+print(f"\nGrouped permutation importance ({N_REPEATS} repeats per group, test set):")
+print(permutation_importance_results.to_string(index=False))
+
+def add_significance_test(results_df, n_repeats=N_REPEATS):
+    standard_error = results_df["mse_importance_std"] / np.sqrt(n_repeats)
+    t_statistic = results_df["mse_importance_mean"] / standard_error
+    results_df["p_value"] = 1 - stats.t.cdf(t_statistic, df=n_repeats - 1)
+    results_df["significant_at_05_uncorrected"] = results_df["p_value"] < 0.05
+
+    rejected, p_adjusted, _, _ = multipletests(results_df["p_value"], alpha=0.05, method="fdr_bh")
+    results_df["p_value_fdr_adjusted"] = p_adjusted
+    results_df["significant_at_05_fdr"] = rejected
+
+    return results_df
+
+permutation_importance_results = add_significance_test(permutation_importance_results)
+
+PRACTICAL_EFFECT_FLOOR_PCT = 0.1
+
+permutation_importance_results["importance_pct_of_baseline"] = (
+    permutation_importance_results["mse_importance_mean"]
+    / permutation_importance_results["baseline_mse"] * 100
+)
+permutation_importance_results["practically_important"] = (
+    permutation_importance_results["significant_at_05_fdr"]
+    & (permutation_importance_results["importance_pct_of_baseline"] > PRACTICAL_EFFECT_FLOOR_PCT)
+)
+
+print(f"\n{permutation_importance_results['practically_important'].sum()} group(s) found to be "
+      f"practically important (FDR-significant AND importance > {PRACTICAL_EFFECT_FLOOR_PCT}% of baseline MSE).")
+
+permutation_importance_results.to_csv("regression_permutation_importance.csv", index=False)
