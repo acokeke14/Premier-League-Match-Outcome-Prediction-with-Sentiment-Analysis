@@ -13,6 +13,18 @@ from sklearn.metrics import (
     classification_report
 )
 
+
+from scipy.stats import spearmanr
+from scipy.cluster import hierarchy
+from scipy.spatial.distance import squareform
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+from scipy import stats
+from statsmodels.stats.multitest import multipletests
+from sklearn.metrics import classification_report
+
 #---------------------------------------------------------------------------------------------------------
 # data processing: load in csv, make sure it can be read, sort fixtures so that they are in chronological
 # order, break up csv into appropriate columns that can be fed into the pipeline/model.
@@ -71,6 +83,101 @@ regressor_test_answers = goal_differences[separation_point:]
 
 test_actual_results = actual_results[separation_point:]
 
+
+#----------------------------------------------------------------------------------------------
+# correlation clustering: identify groups of correlated numeric features
+# key definitons
+correlation_threshold = 0.7
+distance_threshold = 1 - correlation_threshold
+# carries out spearman correlation on the numeric stat columns from the dataset
+correlation_result = spearmanr(training_input[numeric_stat_columns])
+
+# pulls the acutal correlation numbers from the above variable as an n x n numpy array
+corr_matrix = correlation_result.correlation
+
+# safety net for rest of code - if two columns are passed in the code breaks as the subsequent code expects
+# a matrix from this step
+if len(numeric_stat_columns) == 2:
+    corr_matrix = np.array([[1.0, corr_matrix], [corr_matrix, 1.0]])
+
+# force exact symmetryin the matrix and makes a perfect diagonal (since every feature should correlate
+# perfectly with itself)
+corr_matrix = (corr_matrix + corr_matrix.T) / 2
+np.fill_diagonal(corr_matrix, 1.0)
+
+# converts correlation into distance metric
+distance_matrix = 1 - np.abs(corr_matrix)
+
+# Ward hierarchical clustering on the condensed form of the distance matrix
+condensed_distance = squareform(distance_matrix, checks=False)
+linkage_matrix = hierarchy.ward(condensed_distance) # record of merge history
+
+# dendrogram
+fig, ax = plt.subplots(figsize=(12, 6))
+dendro = hierarchy.dendrogram(linkage_matrix, labels=numeric_stat_columns, ax=ax, leaf_rotation=90,
+                     color_threshold=distance_threshold)
+ax.axhline(y=distance_threshold, color="grey", linestyle="--", linewidth=1)
+ax.set_title("Hierarchical clustering of numeric features (Spearman correlation distance)")
+ax.set_ylabel("Distance (1 - |Spearman r|)")
+fig.tight_layout()
+fig.savefig("regression_feature_correlation_dendrogram.png", dpi=200)
+plt.close(fig)
+
+leaf_order = dendro["leaves"]
+ordered_labels = [numeric_stat_columns[i] for i in leaf_order]
+ordered_corr_matrix = corr_matrix[np.ix_(leaf_order, leaf_order)]
+
+# --- heatmap
+fig, ax = plt.subplots(figsize=(10, 8))
+im = ax.imshow(ordered_corr_matrix, cmap="coolwarm", vmin=-1, vmax=1)
+ax.set_xticks(range(len(ordered_labels)))
+ax.set_yticks(range(len(ordered_labels)))
+ax.set_xticklabels(ordered_labels, rotation=90, fontsize=6)
+ax.set_yticklabels(ordered_labels, fontsize=6)
+fig.colorbar(im, ax=ax, label="Spearman correlation")
+ax.set_title("Correlation matrix - numeric rolling-average features")
+fig.tight_layout()
+fig.savefig("regression_feature_correlation_heatmap.png", dpi=200)
+plt.close(fig)
+
+
+
+# cuts the dendogram at a distance 0.3. Any features that merged at that distance or less have the same
+# cluster id
+cluster_ids = hierarchy.fcluster(linkage_matrix, t=distance_threshold, criterion="distance")
+
+# zips feature names with cluster id
+feature_clusters = {}
+for feature_name, cluster_id in zip(numeric_stat_columns, cluster_ids):
+    feature_clusters.setdefault(cluster_id, []).append(feature_name)
+
+# sorts columns into correlated groups or single standalone columns
+correlated_groups = []
+standalone_numeric_features = []
+for members in feature_clusters.values():
+    if len(members) > 1:
+        correlated_groups.append(members)
+    else:
+        standalone_numeric_features.append(members[0])
+
+# prints correlated groups and standalone columns
+print(f"\nCorrelation clustering (threshold |r| > {correlation_threshold}):")
+for group in correlated_groups:
+    print(f"  Correlated group: {group}")
+print(f"{len(correlated_groups)} correlated group(s) found, "
+      f"{len(standalone_numeric_features)} standalone numeric feature(s).")
+
+# --- assemble the final grouping to use for grouped permutation importance
+permutation_groups = (
+    correlated_groups
+    + [[feature] for feature in standalone_numeric_features]
+    + [["home_team"], ["away_team"]]
+)
+
+# prints final groups
+print("\nFinal permutation-importance groups:")
+for group in permutation_groups:
+    print(f"  {group}")
 #---------------------------------------------------------------------------------------------------------
 # preprocessing: passthrough numeric stats, one-hot encode team names
 
@@ -167,3 +274,113 @@ test_predicted_results = [goal_difference_to_result(pred) for pred in regressor_
 
 regressor_classification_report = classification_report(test_actual_results, test_predicted_results)
 print("Classification Report (via threshold rule):", regressor_classification_report, sep="\n")
+
+#-----------------------------------------------------------------------------------------------
+# # permutation importance
+#
+#
+# from sklearn.metrics import accuracy_score
+#
+# N_REPEATS = 50          # more repeats -> more stable estimate, at linear extra cost
+# RANDOM_STATE = 42
+#
+# def grouped_permutation_importance(pipeline, X, y_true, groups, classes_order,
+#                                     n_repeats=N_REPEATS, random_state=RANDOM_STATE):
+#
+#     rng = np.random.default_rng(random_state)
+#     y_true_list = y_true.tolist()
+#     n_rows = len(X)
+#
+#     baseline_proba = pipeline.predict_proba(X)
+#     baseline_mse = mean_squared_error(y_true_list, baseline_proba, classes_order=classes_order)
+#     baseline_preds = np.array(classes_order)[np.argmax(baseline_proba, axis=1)]
+#     baseline_accuracy = accuracy_score(y_true_list, baseline_preds)
+#
+#     results = []
+#     for group in groups:
+#         repeat_mse = []
+#         repeat_accuracy = []
+#         for _ in range(n_repeats):
+#             shuffle_idx = rng.permutation(n_rows)
+#             X_shuffled = X.copy()
+#             # shuffle every column in the group using the SAME index order, so their
+#             # mutual correlation structure survives the shuffle - only their relationship
+#             # to the target and to the rest of the features is broken
+#             X_shuffled.loc[:, group] = X.loc[:, group].values[shuffle_idx]
+#
+#             shuffled_proba = pipeline.predict_proba(X_shuffled)
+#             repeat_mse.append(mean_squared_error(y_true_list, shuffled_proba, classes_order=classes_order))
+#
+#             shuffled_preds = np.array(classes_order)[np.argmax(shuffled_proba, axis=1)]
+#             repeat_accuracy.append(accuracy_score(y_true_list, shuffled_preds))
+#
+#         repeat_mse = np.array(repeat_mse)
+#         repeat_accuracy = np.array(repeat_accuracy)
+#
+#         results.append({
+#             "feature_group": ", ".join(group),
+#             "n_features_in_group": len(group),
+#             "baseline_rps": baseline_mse,
+#             "mean_shuffled_rps": repeat_mse.mean(),
+#             "rps_importance_mean": repeat_mse.mean() - baseline_mse,   # MSE: higher = worse, so this is
+#             # positive when the group matters
+#             "rps_importance_std": repeat_mse.std(ddof=1),
+#             "baseline_accuracy": baseline_accuracy,
+#             "mean_shuffled_accuracy": repeat_accuracy.mean(),
+#             "accuracy_importance_mean": baseline_accuracy - repeat_accuracy.mean(),  # accuracy: higher = better, so this is positive when the group matters
+#             "accuracy_importance_std": repeat_accuracy.std(ddof=1),
+#         })
+#
+#     return pd.DataFrame(results)
+#
+# permutation_importance_results = grouped_permutation_importance(
+#     pipeline=regressor_pipeline,
+#     X=test_input,
+#     y_true=regressor_test_answers,
+#     groups=permutation_groups,
+#     classes_order=['A', 'D', 'H'],
+# )
+#
+# # rank by RPS importance (primary metric) - most important group first
+# permutation_importance_results = permutation_importance_results.sort_values(
+#     "rps_importance_mean", ascending=False
+# ).reset_index(drop=True)
+#
+# print(f"\nGrouped permutation importance ({N_REPEATS} repeats per group, test set):")
+# print(permutation_importance_results.to_string(index=False))
+#
+#
+# from scipy import stats
+# from statsmodels.stats.multitest import multipletests
+#
+# def add_significance_test(results_df, n_repeats=N_REPEATS):
+#     # one-sample t-test: is the mean importance significantly different from 0?
+#     standard_error = results_df["rps_importance_std"] / np.sqrt(n_repeats)
+#     t_statistic = results_df["rps_importance_mean"] / standard_error
+#
+#     # 1 sided test p-value < 0.05 as standard
+#     results_df["p_value"] = 1 - stats.t.cdf(t_statistic, df=n_repeats - 1)
+#     results_df["significant_at_05_uncorrected"] = results_df["p_value"] < 0.05
+#
+#
+#
+#     rejected, p_adjusted, _, _ = multipletests(results_df["p_value"], alpha=0.05, method="fdr_bh")
+#     results_df["p_value_fdr_adjusted"] = p_adjusted
+#     results_df["significant_at_05_fdr"] = rejected
+#
+#     return results_df
+#
+# permutation_importance_results = add_significance_test(permutation_importance_results)
+#
+# PRACTICAL_EFFECT_FLOOR_PCT = 0.1
+#
+# permutation_importance_results["importance_pct_of_baseline"] = (
+#     permutation_importance_results["rps_importance_mean"]
+#     / permutation_importance_results["baseline_rps"] * 100
+# )
+# permutation_importance_results["practically_important"] = (
+#     permutation_importance_results["significant_at_05_fdr"]
+#     & (permutation_importance_results["importance_pct_of_baseline"] > PRACTICAL_EFFECT_FLOOR_PCT)
+# )
+#
+# permutation_importance_results.to_csv("regression_permutation_importance_classifier.csv", index=False)
