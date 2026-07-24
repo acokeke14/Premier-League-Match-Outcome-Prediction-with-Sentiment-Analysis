@@ -325,7 +325,6 @@ permutation_importance_results = permutation_importance_results.sort_values(
 print(f"\nGrouped permutation importance ({N_REPEATS} repeats per group, test set):")
 print(permutation_importance_results.to_string(index=False))
 
-from scipy import stats
 
 from scipy import stats
 from statsmodels.stats.multitest import multipletests
@@ -335,9 +334,11 @@ def add_significance_test(results_df, n_repeats=N_REPEATS):
     standard_error = results_df["rps_importance_std"] / np.sqrt(n_repeats)
     t_statistic = results_df["rps_importance_mean"] / standard_error
 
-    # two-sided p-value, n_repeats - 1 degrees of freedom
-    results_df["p_value"] = 2 * (1 - stats.t.cdf(np.abs(t_statistic), df=n_repeats - 1))
+    # 1 sided test p-value < 0.05 as standard
+    results_df["p_value"] = 1 - stats.t.cdf(t_statistic, df=n_repeats - 1)
     results_df["significant_at_05_uncorrected"] = results_df["p_value"] < 0.05
+
+
 
     rejected, p_adjusted, _, _ = multipletests(results_df["p_value"], alpha=0.05, method="fdr_bh")
     results_df["p_value_fdr_adjusted"] = p_adjusted
@@ -347,7 +348,16 @@ def add_significance_test(results_df, n_repeats=N_REPEATS):
 
 permutation_importance_results = add_significance_test(permutation_importance_results)
 
-permutation_importance_results = add_significance_test(permutation_importance_results)
+PRACTICAL_EFFECT_FLOOR_PCT = 0.1
+
+permutation_importance_results["importance_pct_of_baseline"] = (
+    permutation_importance_results["rps_importance_mean"]
+    / permutation_importance_results["baseline_rps"] * 100
+)
+permutation_importance_results["practically_important"] = (
+    permutation_importance_results["significant_at_05_fdr"]
+    & (permutation_importance_results["importance_pct_of_baseline"] > PRACTICAL_EFFECT_FLOOR_PCT)
+)
 
 permutation_importance_results.to_csv("permutation_importance_classifier.csv", index=False)
 
