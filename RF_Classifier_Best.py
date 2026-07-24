@@ -12,6 +12,8 @@ from sklearn.ensemble import RandomForestClassifier
 from scipy.stats import spearmanr
 from scipy.cluster import hierarchy
 from scipy.spatial.distance import squareform
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 
@@ -166,88 +168,191 @@ for group in permutation_groups:
 
 
 
-# #---------------------------------------------------------------------------------------------------------
-# # preprocessing: passthrough numeric stats, one-hot encode team names
-#
-# preprocessing = ColumnTransformer(transformers=[
-#     ("numeric_stats", "passthrough", numeric_stat_columns),
-#     ("team_names", OneHotEncoder(handle_unknown="ignore"), team_name_columns),
-# ])
-#
-# #---------------------------------------------------------------------------------------------------------
-# # Best configuration found via multi-seed RandomizedSearchCV robustness check.
-# # (seed 123, rank 1: CV RPS 0.2162, Test RPS 0.2225)
-#
-# classifier_pipeline = Pipeline(steps=[
-#     ("preprocessing", preprocessing),
-#     ("model", RandomForestClassifier(
-#         n_estimators=502,
-#         max_depth=5,
-#         min_samples_split=2,
-#         min_samples_leaf=5,
-#         max_features=0.5,
-#         min_impurity_decrease=0.005,
-#         bootstrap=True,
-#         max_samples=0.5,
-#         criterion='entropy',
-#         class_weight="balanced",   # accounts for uneven numbers of H/D/A results
-#         random_state=123,           # makes results reproducible
-#         n_jobs=-1,                 # use all available CPU cores
-#     )),
-# ])
-#
-# #---------------------------------------------------------------------------------------------------------
-# # RPS calculation as a function
-#
-# def rps_score(y_true, y_proba, classes_order):
-#     """
-#     y_true: array of true labels (strings, e.g. 'H','D','A')
-#     y_proba: predicted probability matrix, columns ordered per classes_order
-#     classes_order: the class order used by the model (e.g. estimator.classes_)
-#     """
-#     class_to_onehot = {}
-#     for idx, cls in enumerate(classes_order):
-#         vec = [0] * len(classes_order)
-#         vec[idx] = 1
-#         class_to_onehot[cls] = vec
-#
-#     k = len(classes_order)
-#     rps_list = []
-#     for true_label, probs in zip(y_true, y_proba):
-#         actual = class_to_onehot[true_label]
-#         cum_pred, cum_actual, total = 0, 0, 0
-#         for n in range(k):
-#             cum_pred += probs[n]
-#             cum_actual += actual[n]
-#             total += (cum_pred - cum_actual) ** 2
-#         rps_list.append(total / (k - 1))
-#
-#     return np.mean(rps_list)
-#
-# #---------------------------------------------------------------------------------------------------------
-# # fit the final model directly - no search involved
-#
-# classifier_pipeline.fit(training_input, classifier_training_answers)
-#
-# # predictions on test set
-# classifier_predicted_result = classifier_pipeline.predict(test_input)
-# test_prob_dist = classifier_pipeline.predict_proba(test_input)
-#
-# # predictions on training set (for overfitting check)
-# train_prob_dist = classifier_pipeline.predict_proba(training_input)
+#---------------------------------------------------------------------------------------------------------
+# preprocessing: passthrough numeric stats, one-hot encode team names
+
+preprocessing = ColumnTransformer(transformers=[
+    ("numeric_stats", "passthrough", numeric_stat_columns),
+    ("team_names", OneHotEncoder(handle_unknown="ignore"), team_name_columns),
+])
 
 #---------------------------------------------------------------------------------------------------------
-# evaluation
+# Best configuration found via multi-seed RandomizedSearchCV robustness check.
+# (seed 123, rank 1: CV RPS 0.2162, Test RPS 0.2225)
 
-# # confirm class order matches what rps_score expects
-# model_classes = classifier_pipeline.named_steps['model'].classes_
-# print("Model classes_ order:", model_classes)
-#
-# train_rps = rps_score(classifier_training_answers.tolist(), train_prob_dist, classes_order=['A', 'D', 'H'])
-# test_rps = rps_score(classifier_test_answers.tolist(), test_prob_dist, classes_order=['A', 'D', 'H'])
-#
-# classifier_report = classification_report(classifier_test_answers, classifier_predicted_result)
-# print("Classifier Report:", classifier_report, sep="\n")
-#
-# print(f"Train RPS: {train_rps:.4f}")
-# print(f"Test RPS:  {test_rps:.4f}")
+classifier_pipeline = Pipeline(steps=[
+    ("preprocessing", preprocessing),
+    ("model", RandomForestClassifier(
+        n_estimators=502,
+        max_depth=5,
+        min_samples_split=2,
+        min_samples_leaf=5,
+        max_features=0.5,
+        min_impurity_decrease=0.005,
+        bootstrap=True,
+        max_samples=0.5,
+        criterion='entropy',
+        class_weight="balanced",   # accounts for uneven numbers of H/D/A results
+        random_state=123,           # makes results reproducible
+        n_jobs=-1,                 # use all available CPU cores
+    )),
+])
+
+#---------------------------------------------------------------------------------------------------------
+# RPS calculation as a function
+
+def rps_score(y_true, y_proba, classes_order):
+
+    class_to_onehot = {}
+    for idx, cls in enumerate(classes_order):
+        vec = [0] * len(classes_order)
+        vec[idx] = 1
+        class_to_onehot[cls] = vec
+
+    k = len(classes_order)
+    rps_list = []
+    for true_label, probs in zip(y_true, y_proba):
+        actual = class_to_onehot[true_label]
+        cum_pred, cum_actual, total = 0, 0, 0
+        for n in range(k):
+            cum_pred += probs[n]
+            cum_actual += actual[n]
+            total += (cum_pred - cum_actual) ** 2
+        rps_list.append(total / (k - 1))
+
+    return np.mean(rps_list)
+
+#---------------------------------------------------------------------------------------------------------
+# fit the final model directly - no search involved
+
+classifier_pipeline.fit(training_input, classifier_training_answers)
+
+# predictions on test set
+classifier_predicted_result = classifier_pipeline.predict(test_input)
+test_prob_dist = classifier_pipeline.predict_proba(test_input)
+
+# predictions on training set (for overfitting check)
+train_prob_dist = classifier_pipeline.predict_proba(training_input)
+
+#---------------------------------------------------------------------------------------------------------
+#evaluation
+
+# confirm class order matches what rps_score expects
+model_classes = classifier_pipeline.named_steps['model'].classes_
+print("Model classes_ order:", model_classes)
+
+train_rps = rps_score(classifier_training_answers.tolist(), train_prob_dist, classes_order=['A', 'D', 'H'])
+test_rps = rps_score(classifier_test_answers.tolist(), test_prob_dist, classes_order=['A', 'D', 'H'])
+
+classifier_report = classification_report(classifier_test_answers, classifier_predicted_result)
+print("Classifier Report:", classifier_report, sep="\n")
+
+print(f"Train RPS: {train_rps:.4f}")
+print(f"Test RPS:  {test_rps:.4f}")
+
+
+#-------------------------------------------------------------------------------------------------------------
+
+# permutation importance
+
+
+from sklearn.metrics import accuracy_score
+
+N_REPEATS = 50          # more repeats -> more stable estimate, at linear extra cost
+RANDOM_STATE = 42
+
+def grouped_permutation_importance(pipeline, X, y_true, groups, classes_order,
+                                    n_repeats=N_REPEATS, random_state=RANDOM_STATE):
+
+    rng = np.random.default_rng(random_state)
+    y_true_list = y_true.tolist()
+    n_rows = len(X)
+
+    baseline_proba = pipeline.predict_proba(X)
+    baseline_rps = rps_score(y_true_list, baseline_proba, classes_order=classes_order)
+    baseline_preds = np.array(classes_order)[np.argmax(baseline_proba, axis=1)]
+    baseline_accuracy = accuracy_score(y_true_list, baseline_preds)
+
+    results = []
+    for group in groups:
+        repeat_rps = []
+        repeat_accuracy = []
+        for _ in range(n_repeats):
+            shuffle_idx = rng.permutation(n_rows)
+            X_shuffled = X.copy()
+            # shuffle every column in the group using the SAME index order, so their
+            # mutual correlation structure survives the shuffle - only their relationship
+            # to the target and to the rest of the features is broken
+            X_shuffled.loc[:, group] = X.loc[:, group].values[shuffle_idx]
+
+            shuffled_proba = pipeline.predict_proba(X_shuffled)
+            repeat_rps.append(rps_score(y_true_list, shuffled_proba, classes_order=classes_order))
+
+            shuffled_preds = np.array(classes_order)[np.argmax(shuffled_proba, axis=1)]
+            repeat_accuracy.append(accuracy_score(y_true_list, shuffled_preds))
+
+        repeat_rps = np.array(repeat_rps)
+        repeat_accuracy = np.array(repeat_accuracy)
+
+        results.append({
+            "feature_group": ", ".join(group),
+            "n_features_in_group": len(group),
+            "baseline_rps": baseline_rps,
+            "mean_shuffled_rps": repeat_rps.mean(),
+            "rps_importance_mean": repeat_rps.mean() - baseline_rps,   # RPS: higher = worse, so this is positive when the group matters
+            "rps_importance_std": repeat_rps.std(ddof=1),
+            "baseline_accuracy": baseline_accuracy,
+            "mean_shuffled_accuracy": repeat_accuracy.mean(),
+            "accuracy_importance_mean": baseline_accuracy - repeat_accuracy.mean(),  # accuracy: higher = better, so this is positive when the group matters
+            "accuracy_importance_std": repeat_accuracy.std(ddof=1),
+        })
+
+    return pd.DataFrame(results)
+
+permutation_importance_results = grouped_permutation_importance(
+    pipeline=classifier_pipeline,
+    X=test_input,
+    y_true=classifier_test_answers,
+    groups=permutation_groups,
+    classes_order=['A', 'D', 'H'],
+)
+
+# rank by RPS importance (primary metric) - most important group first
+permutation_importance_results = permutation_importance_results.sort_values(
+    "rps_importance_mean", ascending=False
+).reset_index(drop=True)
+
+print(f"\nGrouped permutation importance ({N_REPEATS} repeats per group, test set):")
+print(permutation_importance_results.to_string(index=False))
+
+from scipy import stats
+
+from scipy import stats
+from statsmodels.stats.multitest import multipletests
+
+def add_significance_test(results_df, n_repeats=N_REPEATS):
+    # one-sample t-test: is the mean importance significantly different from 0?
+    standard_error = results_df["rps_importance_std"] / np.sqrt(n_repeats)
+    t_statistic = results_df["rps_importance_mean"] / standard_error
+
+    # two-sided p-value, n_repeats - 1 degrees of freedom
+    results_df["p_value"] = 2 * (1 - stats.t.cdf(np.abs(t_statistic), df=n_repeats - 1))
+    results_df["significant_at_05_uncorrected"] = results_df["p_value"] < 0.05
+
+    rejected, p_adjusted, _, _ = multipletests(results_df["p_value"], alpha=0.05, method="fdr_bh")
+    results_df["p_value_fdr_adjusted"] = p_adjusted
+    results_df["significant_at_05_fdr"] = rejected
+
+    return results_df
+
+permutation_importance_results = add_significance_test(permutation_importance_results)
+
+permutation_importance_results = add_significance_test(permutation_importance_results)
+
+permutation_importance_results.to_csv("permutation_importance_classifier.csv", index=False)
+
+
+
+
+
+
