@@ -83,6 +83,25 @@ regressor_test_answers = goal_differences[separation_point:]
 
 test_actual_results = actual_results[separation_point:]
 
+#---------------------------------------------------------------------------------------
+# noise floor functionality
+
+N_NOISE_FEATURES = 10
+noise_rng = np.random.default_rng(0)
+training_input = training_input.copy()
+test_input = test_input.copy()
+
+noise_feature_names = [f"random_noise_feature_{i}" for i in range(1, N_NOISE_FEATURES + 1)]
+train_noise_values = noise_rng.normal(size=(len(training_input), N_NOISE_FEATURES))
+test_noise_values = noise_rng.normal(size=(len(test_input), N_NOISE_FEATURES))
+
+for i, noise_col in enumerate(noise_feature_names):
+    training_input[noise_col] = train_noise_values[:, i]
+    test_input[noise_col] = test_noise_values[:, i]
+    numeric_stat_columns.append(noise_col)
+
+
+
 
 #----------------------------------------------------------------------------------------------
 # correlation clustering: identify groups of correlated numeric features
@@ -356,18 +375,38 @@ def add_significance_test(results_df, n_repeats=N_REPEATS):
 
 permutation_importance_results = add_significance_test(permutation_importance_results)
 
-PRACTICAL_EFFECT_FLOOR_PCT = 0.1
-
 permutation_importance_results["importance_pct_of_baseline"] = (
     permutation_importance_results["mse_importance_mean"]
     / permutation_importance_results["baseline_mse"] * 100
 )
+
+# deriving the significance floor empirically
+noise_rows = permutation_importance_results[
+    permutation_importance_results["feature_group"].str.startswith("random_noise_feature_")
+]
+if len(noise_rows) != N_NOISE_FEATURES:
+    raise ValueError(
+        f"expected {N_NOISE_FEATURES} noise control features in results, found "
+        f"{len(noise_rows)} - make sure they were added to numeric_stat_columns BEFORE "
+        f"the correlation clustering step."
+    )
+# mean alone tends to sit very close to zero once averaged over 10 columns  which would barely filter anything
+# - adding a margin based on the noise features' own spread gives a more meaningful "how high does
+# noise reasonably get" bar
+
+NOISE_FLOOR_MARGIN_SD = 1  # number of noise-feature standard deviations above the mean to be 'significant'
+
+noise_floor_std = noise_rows["importance_pct_of_baseline"].std(ddof=1)
+PRACTICAL_EFFECT_FLOOR_PCT = (
+    noise_rows["importance_pct_of_baseline"].mean() + NOISE_FLOOR_MARGIN_SD * noise_floor_std
+)
+print(f"\nEmpirically-derived practical effect-size floor "
+      f"({N_NOISE_FEATURES} noise control features, mean +/- std): "
+      f"{PRACTICAL_EFFECT_FLOOR_PCT:.4f}% +/- {noise_floor_std:.4f}% of baseline MSE")
+
 permutation_importance_results["practically_important"] = (
     permutation_importance_results["significant_at_05_fdr"]
     & (permutation_importance_results["importance_pct_of_baseline"] > PRACTICAL_EFFECT_FLOOR_PCT)
 )
-
-print(f"\n{permutation_importance_results['practically_important'].sum()} group(s) found to be "
-      f"practically important (FDR-significant AND importance > {PRACTICAL_EFFECT_FLOOR_PCT}% of baseline MSE).")
 
 permutation_importance_results.to_csv("regression_permutation_importance.csv", index=False)
