@@ -24,3 +24,14 @@ thought, I think it will allow me to look into things more deeply. Have now made
 code to determine the optimal parameter configuration as well as feature importance and optimal feature set
 size. The subsequent steps will be to conduct the relevant data analysis on this and write it up into overleaf
 . I will also look to create the code for news article sourcing and sentiment analysis within the next week
+
+26th July
+
+have implemented the preliminary random forest model for both regression and classification and have conducted
+ cross validation via randomizedsearchCV in order to identify optimal parameter configuration. Then moved onto
+  implementing permutation importance for both model types. Implemented one tailed significance tests in
+  order to determine which features were statistically important.
+
+  Also made decision to reduce scope further into just two types of models (random forest and one other) due to time constraints to ensure that the work is of
+   a high quality. Next step is implementing backwards elimination for feature selection and an overall
+   performance evaluation for both RF models. before doing some sentiment analysis background work.
