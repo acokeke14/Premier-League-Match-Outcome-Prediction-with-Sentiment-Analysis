@@ -404,6 +404,180 @@ permutation_importance_results["practically_important"] = (
 
 permutation_importance_results.to_csv("permutation_importance_classifier.csv", index=False)
 
+# ---------------------------------------------------------------------------------------------------------
+# Q: grouped RFECV (backward elimination)
 
+
+from sklearn.model_selection import TimeSeriesSplit
+
+RFECV_RANDOM_STATE = 123
+RFECV_N_SPLITS = 5
+
+
+def build_rf_classifier():
+    #Fresh, unfitted classifier with the same hyperparameters as classifier_pipeline's model step
+    return RandomForestClassifier(
+        n_estimators=502,
+        max_depth=5,
+        min_samples_split=2,
+        min_samples_leaf=5,
+        max_features=0.5,
+        min_impurity_decrease=0.005,
+        bootstrap=True,
+        max_samples=0.5,
+        criterion='entropy',
+        class_weight="balanced",
+        random_state=RFECV_RANDOM_STATE,
+        n_jobs=-1,
+    )
+
+
+def build_pipeline_for_groups(current_groups):
+    #Builds a fresh (unfitted) preprocessing+model pipeline containing only the raw columns
+    # belonging to the groups currently in play.
+    current_numeric_cols = []
+    current_team_cols = []
+    for group in current_groups:
+        if group in (["home_team"], ["away_team"]):
+            current_team_cols.append(group[0])
+        else:
+            current_numeric_cols.extend(group)
+
+    transformers = [("numeric_stats", "passthrough", current_numeric_cols)]
+    if current_team_cols:
+        transformers.append(("team_names", OneHotEncoder(handle_unknown="ignore"), current_team_cols))
+
+    current_preprocessing = ColumnTransformer(transformers=transformers)
+    current_pipeline = Pipeline(steps=[
+        ("preprocessing", current_preprocessing),
+        ("model", build_rf_classifier()),
+    ])
+    return current_pipeline, current_team_cols
+
+
+def get_group_importance(output_name_to_importance, group, current_team_cols):
+    #Sums the MDI importance of every output column belonging to a single group.
+    if group in (["home_team"], ["away_team"]) and group[0] in current_team_cols:
+        prefix = f"team_names__{group[0]}_"
+        total = 0.0
+        for name, imp in output_name_to_importance.items():
+            if name.startswith(prefix):
+                total += imp
+        return total
+    else:
+        total = 0.0
+        for col in group:
+            key = f"numeric_stats__{col}"
+            total += output_name_to_importance.get(key, 0.0)
+        return total
+
+
+def cv_score_for_groups(current_groups):
+    #Runs TimeSeriesSplit CV, refitting a fresh pipeline per fold, and returns per-fold RPS
+    # scores for the current group set.
+    tscv = TimeSeriesSplit(n_splits=RFECV_N_SPLITS)
+    fold_rps = []
+    for train_idx, val_idx in tscv.split(training_input):
+        fold_train_X = training_input.iloc[train_idx]
+        fold_train_y = classifier_training_answers.iloc[train_idx]
+        fold_val_X = training_input.iloc[val_idx]
+        fold_val_y = classifier_training_answers.iloc[val_idx]
+
+        fold_pipeline, _ = build_pipeline_for_groups(current_groups)
+        fold_pipeline.fit(fold_train_X, fold_train_y)
+        fold_proba = fold_pipeline.predict_proba(fold_val_X)
+        fold_rps.append(rps_score(fold_val_y.tolist(), fold_proba, classes_order=['A', 'D', 'H']))
+
+    return np.array(fold_rps)
+
+
+# candidate groups for RFECV: Q1's permutation_groups, minus the 10 noise-control columns
+rfecv_candidate_groups = [
+    g for g in permutation_groups
+    if not (len(g) == 1 and g[0].startswith("random_noise_feature_"))
+]
+
+print(f"\nStarting grouped RFECV with {len(rfecv_candidate_groups)} candidate groups "
+      f"(noise-control groups excluded).")
+
+current_groups = list(rfecv_candidate_groups)
+rfecv_results = []
+
+step = 0
+while len(current_groups) >= 1:
+    step += 1
+    fold_rps = cv_score_for_groups(current_groups)
+    cv_mean = fold_rps.mean()
+    cv_std = fold_rps.std(ddof=1) if len(fold_rps) > 1 else 0.0
+    cv_se = cv_std / np.sqrt(RFECV_N_SPLITS)
+
+    print(f"Step {step}: {len(current_groups)} group(s) remaining, CV RPS = {cv_mean:.4f} "
+          f"(+/- SE {cv_se:.4f})")
+
+    rfecv_results.append({
+        "step": step,
+        "n_groups": len(current_groups),
+        "cv_rps_mean": cv_mean,
+        "cv_rps_std": cv_std,
+        "cv_rps_se": cv_se,
+        "groups_present": [", ".join(g) for g in current_groups],
+    })
+
+    if len(current_groups) == 1:
+        break  # nothing left to eliminate
+
+    # fit once on the FULL training set purely to extract MDI importance for the elimination decision
+    importance_pipeline, importance_team_cols = build_pipeline_for_groups(current_groups)
+    importance_pipeline.fit(training_input, classifier_training_answers)
+    output_names = importance_pipeline.named_steps["preprocessing"].get_feature_names_out()
+    importances = importance_pipeline.named_steps["model"].feature_importances_
+    output_name_to_importance = dict(zip(output_names, importances))
+
+    group_importances = [
+        get_group_importance(output_name_to_importance, group, importance_team_cols)
+        for group in current_groups
+    ]
+
+    least_important_idx = int(np.argmin(group_importances))
+    eliminated_group = current_groups.pop(least_important_idx)
+    print(f"   Eliminated: {', '.join(eliminated_group)} "
+          f"(summed MDI importance = {group_importances[least_important_idx]:.5f})")
+
+rfecv_results_df = pd.DataFrame(rfecv_results)
+rfecv_results_df.to_csv("rfecv_classifier_results.csv", index=False)
+
+# --- selection rules ---
+best_row = rfecv_results_df.loc[rfecv_results_df["cv_rps_mean"].idxmin()]
+best_score = best_row["cv_rps_mean"]
+best_se = best_row["cv_rps_se"]
+
+within_one_se = rfecv_results_df[rfecv_results_df["cv_rps_mean"] <= best_score + best_se]
+one_se_row = within_one_se.loc[within_one_se["n_groups"].idxmin()]
+
+print(f"\nSimple best: {int(best_row['n_groups'])} group(s), CV RPS = {best_score:.4f}")
+print(f"1-SE rule:   {int(one_se_row['n_groups'])} group(s), CV RPS = {one_se_row['cv_rps_mean']:.4f} "
+      f"(within {best_score + best_se:.4f} band)")
+
+# --- plot: CV RPS vs number of groups remaining ---
+fig, ax = plt.subplots(figsize=(10, 6))
+ax.errorbar(rfecv_results_df["n_groups"], rfecv_results_df["cv_rps_mean"],
+            yerr=rfecv_results_df["cv_rps_se"], marker="o", markersize=3, linewidth=1)
+
+ax.axvline(x=best_row["n_groups"], color="green", linestyle="--",
+           label=f"Best ({int(best_row['n_groups'])} groups)")
+
+ax.axvline(x=one_se_row["n_groups"], color="orange", linestyle="--",
+           label=f"1-SE ({int(one_se_row['n_groups'])} groups)")
+
+ax.set_xlabel("Number of groups remaining")
+ax.set_ylabel("CV RPS (TimeSeriesSplit, lower is better)")
+ax.set_title("Grouped RFECV: CV RPS vs. number of feature groups")
+ax.invert_xaxis()  # reads left-to-right as elimination progresses (all groups -> 1 group)
+ax.legend()
+fig.tight_layout()
+fig.savefig("rfecv_classifier_curve.png", dpi=200)
+plt.close(fig)
+
+print("\nSaved elimination path to rfecv_classifier_results.csv and curve to rfecv_classifier_curve.png")
 
 
