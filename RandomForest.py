@@ -16,9 +16,11 @@ from scipy.stats import randint
 from sklearn.metrics import classification_report, make_scorer
 
 #---------------------------------------------------------------------------------------------------------
-# data processing (unchanged from your classifier multi-seed script)
-
+#
+# path and name of the dataset to be used to comprise the training and testing data
 dataset = "Fotmob_Dataset/model_input.csv"
+
+
 
 match_data = pd.read_csv(dataset, encoding="utf-8-sig", na_values=["N/A"])
 match_data["date"] = pd.to_datetime(match_data["date"], format="%d/%m/%Y")

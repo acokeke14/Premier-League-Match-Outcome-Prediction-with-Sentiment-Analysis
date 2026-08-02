@@ -217,7 +217,7 @@ def goal_difference_to_result(predicted_difference):
     return "D"
 
 #---------------------------------------------------------------------------------------------------------
-# Best configuration found via multi-seed RandomizedSearchCV robustness check.
+# Best configuration found via multi-seed RandomizedSearchCV robustness check from RF_Regressor_Search.
 # (search seed 7, rank 1: CV MSE 3.3226, Test R2 0.0548)
 
 regressor_pipeline = Pipeline(steps=[
@@ -581,7 +581,7 @@ ax.set_title("Grouped RFECV: CV MSE vs. number of feature groups")
 ax.invert_xaxis()  # reads left-to-right as elimination progresses (all groups -> 1 group)
 ax.legend()
 fig.tight_layout()
-fig.savefig("rfecv_regressor_curve.png", dpi=200)
+fig.savefig("rfecv_regressor_curve.png", dpi=200) # this is the output curve-----------
 plt.close(fig)
 
 print("\nSaved elimination path to rfecv_regressor_results.csv and curve to rfecv_regressor_curve.png")
