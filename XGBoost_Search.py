@@ -17,7 +17,7 @@
 # # read in data
 #
 # # read in dataset path
-# dataset = "Fotmob_Dataset/updated_model_input_full_features.csv"
+# dataset = "Fotmob_Dataset/model_input_full_features_with_pi_ratings.csv"
 #
 # # this holds the actual dataset of 5 seasons
 # match_data = pd.read_csv(dataset, encoding="utf-8-sig", na_values=["N/A"])
@@ -440,7 +440,7 @@ from sklearn.metrics import classification_report, make_scorer
 # read in data
 
 # read in dataset path
-dataset = "Fotmob_Dataset/updated_model_input_full_features.csv"
+dataset = "Fotmob_Dataset/model_input_full_features_with_pi_ratings.csv"
 
 # this holds the actual dataset of 5 seasons
 match_data = pd.read_csv(dataset, encoding="utf-8-sig", na_values=["N/A"])
