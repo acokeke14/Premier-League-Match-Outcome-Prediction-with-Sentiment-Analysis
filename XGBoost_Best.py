@@ -261,7 +261,7 @@ fig.savefig("feature_correlation_heatmap_xgb.png", dpi=200)
 plt.close(fig)
 
 # cuts the clustering at a distance of (1 - correlation_threshold). Any features that merged at that
-# distance or less are assigned the same cluster id
+# distance or less are assigned the same cluster id.  This is an array of ids
 cluster_ids = hierarchy.fcluster(linkage_matrix, t=distance_threshold, criterion="distance")
 
 
@@ -274,8 +274,10 @@ for feature_name, cluster_id in zip(numeric_stat_columns, cluster_ids):
 
 # sorts columns into correlated groups or single standalone columns
 
-
+# this is a list of lists where each list contains a set of correleated features
 correlated_groups = []
+
+# this is a list of the column name titles of standalone numeric features
 standalone_numeric_features = []
 
 for members in feature_clusters.values():
@@ -291,6 +293,168 @@ for group in correlated_groups:
 print(f"{len(correlated_groups)} correlated group(s) found, "
       f"{len(standalone_numeric_features)} standalone numeric feature(s). "
       f"{len(standalone_numeric_features) - N_NOISE_FEATURES}, excluding the noise columns")
+
+# ------------------------------------------------------------------------------------------
+
+# permutation importance
+
+# This combines the relevant permuatation importance groups into a tuple where each element is a list of lists
+permutation_groups = (
+    correlated_groups
+    + [[feature] for feature in standalone_numeric_features]
+    + [["home_team"], ["away_team"]]
+)
+
+# prints final groups that are input into permutation importance functionality
+print("\nFinal permutation-importance groups:")
+for group in permutation_groups:
+    print(f"  {group}")
+
+#---------------------------------------------------------------------------------------------------------
+# preprocessing: passthrough numeric stats, ordinal-encode team names
+
+
+preprocessing = ColumnTransformer(transformers=[
+    ("numeric_stats", "passthrough", numeric_stat_columns),
+    ("team_names", OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1), team_name_columns),
+])
+
+#---------------------------------------------------------------------------------------------------------
+# Recurrence-selected configuration (pi-ratings dataset, base+pi-ratings comparison run).
+# Three configs tied at 4/30 recurrences across model-seed/search-seed checks; this one won
+# on mean CV RPS (0.2100) and also had the best mean D recall of the three tied candidates.
+
+classifier_pipeline = Pipeline(steps=[
+    ("preprocessing", preprocessing),
+    ("model", XGBClassifier(
+        n_estimators=226,
+        max_depth=3,
+        learning_rate=0.0174,
+        subsample=0.5,
+        colsample_bytree=0.9,
+        min_child_weight=7,
+        gamma=0.1,
+        reg_alpha=0.5,
+        reg_lambda=1.0,
+        objective="multi:softprob",
+        num_class=3,
+        random_state=42,
+        n_jobs=1,
+    )),
+])
+
+#------------------------------------------------------------------------------------------------------
+# defining RPS score function
+def rps_score(y_true, y_proba, classes_order):
+    '''
+
+    :param y_true: is a list of the true labels of the predicted labels held in y_proba
+
+    :param y_proba: is a list of lists. The interior lists contain a prob. distribution associated with
+    each class
+
+    :param classes_order: holds the order of classes associated with the numbers held in y_proba
+
+    :return: returns a list of the RPS score of the input data
+    '''
+
+
+    # will hold a one-hot vector for each class label
+    class_to_onehot = {}
+
+    # loop through class labels ('A', 'D', 'H) to create a one-hot-vector correlating to that match outcome
+    for idx, cls in enumerate(classes_order):
+
+        # start with an all-zero vector, one slot per class
+        vec = [0] * len(classes_order)
+        # set this class's own slot to 1 i.e. [1 0 0]
+        vec[idx] = 1
+        # store the finished one-hot vector under its class label in the class_to_onehot dict
+        class_to_onehot[cls] = vec
+
+    # number of classes (3, for H/D/A)
+    k = len(classes_order)
+
+    # will hold one RPS value per match
+    rps_list = []
+
+    # pair each match's true result with its predicted probabilities
+    # note -  zip just allows you to loop through multiple variables (y_true and y_prob) in a single loop
+    for true_label, probs in zip(y_true, y_proba):
+
+        # obtains the one-hot vector for this match's true result and stores it in the variable 'actual'
+        actual = class_to_onehot[true_label]
+
+        # reset running totals for this match
+        cum_pred, cum_actual, total = 0, 0, 0
+
+        # loops through the classes in order and conducts relevant calcs for RPS calculation
+        for n in range(k):
+
+            # accumulate predicted probability mass so far
+            cum_pred += probs[n]
+
+            # accumulate actual outcome mass so far
+            cum_actual += actual[n]
+
+            # add the squared gap between the two running totals
+            total += (cum_pred - cum_actual) ** 2
+
+        # normalises this match's score and stores it in 'rps list'
+        rps_list.append(total / (k - 1))
+
+    # average RPS across every match passed in
+    return np.mean(rps_list)
+#-------------------------------------------------------------------------------------------------------
+
+# fitting 'best' model to training data and outputting the associated results
+
+# imports relevant module
+from sklearn.utils.class_weight import compute_sample_weight
+
+# produces vector of associated weights for each training answer label to ensure classes are balanced in
+# the training set.
+sample_weights = compute_sample_weight(class_weight="balanced", y=classifier_training_answers)
+
+
+# trains model on designated training set using weighted sampling
+classifier_pipeline.fit(
+    training_input, classifier_training_answers,
+    model__sample_weight=sample_weights,
+)
+
+# associated probability distribution from predictions on test set
+test_prob_dist = classifier_pipeline.predict_proba(test_input)
+
+# predicted result from test input data
+classifier_predicted_result = classifier_pipeline.predict(test_input)
+
+# associated probability distribution from predictions on training set (for overfitting check)
+train_prob_dist = classifier_pipeline.predict_proba(training_input)
+
+
+classes_order_encoded = [0, 1, 2]  # A, D, H
+
+# produces train RPS score
+train_rps = rps_score(classifier_training_answers.tolist(), train_prob_dist, classes_order=classes_order_encoded)
+
+# produces test RPS score
+test_rps = rps_score(classifier_test_answers.tolist(), test_prob_dist, classes_order=classes_order_encoded)
+
+# Generates classifier report for model being fitted
+classifier_report = classification_report(
+    classifier_test_answers, classifier_predicted_result,
+    target_names=label_encoder.inverse_transform([0, 1, 2]),
+)
+
+# printing classifier report
+print("Classifier Report:", classifier_report, sep="\n")
+
+# printing RPS values
+print(f"Train RPS: {train_rps:.4f}")
+print(f"Test RPS:  {test_rps:.4f}")
+
+
 
 
 
