@@ -692,6 +692,277 @@ permutation_importance_results["practically_important"] = (
 # saves results to csv
 permutation_importance_results.to_csv("xgb_classifier_permutation_importance.csv", index=False)
 
+# ------------------------------------------------------------------------------------------------------
+
+# backwards elimination - grouped RFECV
+
+from sklearn.model_selection import TimeSeriesSplit
+
+RFECV_RANDOM_STATE = 42
+RFECV_N_SPLITS = 5
 
 
+def build_xgb_classifier():
+    # Fresh, unfitted classifier with the same hyperparameters as classifier_pipeline's model step
+    return XGBClassifier(
+        n_estimators=226,
+        max_depth=3,
+        learning_rate=0.0174,
+        subsample=0.5,
+        colsample_bytree=0.9,
+        min_child_weight=7,
+        gamma=0.1,
+        reg_alpha=0.5,
+        reg_lambda=1.0,
+        objective="multi:softprob",
+        num_class=3,
+        random_state=RFECV_RANDOM_STATE,
+        n_jobs=1,
+    )
+
+# builds a fresh (unfitted) preprocessing+model pipeline containing only the raw columns
+# belonging to the groups currently in play.
+def build_pipeline_for_groups(current_groups):
+    '''
+
+    :param current_groups: list of current groups that have not yet been eliminated
+    :return: returns tuple containing new pipeline and list containing current groups
+    '''
+
+    # contains current numeric columns
+    current_numeric_cols = []
+
+    # contains current team columns
+    current_team_cols = []
+
+    # loops through current groups
+    for group in current_groups:
+
+        # if 'group' is 'home team' or 'away team', it is added to team_cols. the group is a list of lists
+        # originally, hence the group[0]
+        if group in (["home_team"], ["away_team"]):
+            current_team_cols.append(group[0])
+
+        # extends numeric columns list otherwise
+        else:
+            current_numeric_cols.extend(group)
+
+    # defines column transformer to let through numeric columns untouched
+    transformers = [("numeric_stats", "passthrough", current_numeric_cols)]
+
+    # then adds the ordinal encoder to the transformer if they are part of the current groups
+    if current_team_cols:
+        transformers.append(("team_names",
+            OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
+            current_team_cols,
+        ))
+
+    # creates overall column transformer
+    current_preprocessing = ColumnTransformer(transformers=transformers)
+
+    # implements preprocessing and model pipeline
+    current_pipeline = Pipeline(steps=[
+        ("preprocessing", current_preprocessing),
+        ("model", build_xgb_classifier()),
+    ])
+
+    # returns current pipeline and the current team columns
+    return current_pipeline, current_team_cols
+
+
+
+# obtains associated importance for an input group
+def get_group_importance(output_name_to_importance, group, current_team_cols):
+    '''
+    :param output_name_to_importance: this is a dict containing importances of different column names
+    :param group: a group that is still part of the model
+    :param current_team_cols: current columns still in the model that are home/away team
+    :return:
+    '''
+
+    # This handles the input if the input group is the team column group
+    if group in (["home_team"], ["away_team"]) and group[0] in current_team_cols:
+
+        # creates the appropriate key
+        key = f"team_names__{group[0]}"
+
+        # returns the associated key value i.e. the importance. default is 0.0 if it cannot be found
+        return output_name_to_importance.get(key, 0.0)
+    else:
+        # holds the group total for
+        total = 0.0
+
+        # loops through all members of a group and finds the sum of the groups importance
+        for col in group:
+
+            # gets the appropriate key for the column held in 'col
+            key = f"numeric_stats__{col}"
+
+            # sums the total importance for each group member
+            total += output_name_to_importance.get(key, 0.0)
+
+
+        return total
+
+
+# generates cross-validation RPS score for current set of groups
+def cv_score_for_groups(current_groups):
+    '''
+    :param current_groups: input list of lists of the current groups in the current model
+    :return: array of integers that hold the RPS for each step of the cross validation for this set of groups
+    '''
+    # Runs TimeSeriesSplit CV, refitting a fresh pipeline per fold, and returns per-fold RPS
+    # scores for the current group set.
+    tscv = TimeSeriesSplit(n_splits=RFECV_N_SPLITS)
+
+    # holds the rps values for each cross validation fold
+    fold_rps = []
+
+    # loops through time-series-split cross validation set.
+    # train_idx is an array of row positions used for training
+    # val_idx holds the row positions that are used for this fold's validation/testing
+
+    for train_idx, val_idx in tscv.split(training_input):
+
+
+        # creates training input for this fold
+        fold_train_X = training_input.iloc[train_idx]
+
+        # creates training answers for this fold
+        fold_train_y = classifier_training_answers_encoded[train_idx]
+
+        # creates testing input for this fold
+        fold_val_X = training_input.iloc[val_idx]
+
+        # creates testing answers for this fold
+        fold_val_y = classifier_training_answers_encoded[val_idx]
+
+        # builds a model pipeline for this current set of groups
+        fold_pipeline, _ = build_pipeline_for_groups(current_groups)
+
+        # sample_weight must be computed fresh per fold, on that fold's own training labels
+        fold_sample_weights = compute_sample_weight(class_weight="balanced", y=fold_train_y)
+
+        # fits current groups on fold training data
+        fold_pipeline.fit(fold_train_X, fold_train_y, model__sample_weight=fold_sample_weights)
+
+        # produces prob. distribution on this folds testing data
+        fold_proba = fold_pipeline.predict_proba(fold_val_X)
+
+        # generates an rps score for this fold and appends it to the list 'fold_rps'
+        fold_rps.append(rps_score(fold_val_y.tolist(), fold_proba, classes_order=classes_order_encoded))
+
+    # returns list of rps values
+    return np.array(fold_rps)
+
+
+# candidate groups for RFECV: Q1's permutation_groups, minus the 10 noise-control columns
+
+# removes the noise features for candidacy for backwards elimination
+rfecv_candidate_groups = [
+    g for g in permutation_groups
+    if not (len(g) == 1 and g[0].startswith("random_noise_feature_"))
+]
+
+# printing for cleanliness
+print(f"\nStarting grouped RFECV with {len(rfecv_candidate_groups)} candidate groups "
+      f"(noise-control groups excluded).")
+print()
+
+# converts current groups to a list
+current_groups = list(rfecv_candidate_groups)
+
+# holds list of eliminated groups from original set
+rfecv_results = []
+
+# step counter for backwards elimination
+step = 0
+
+
+# loops through all current groups to conduct RFECV backwards elimination
+
+while len(current_groups) >= 1:
+
+    # incrementing step counter
+    step += 1
+
+    # sources cross validation rps score for model based on current groups
+    fold_rps = cv_score_for_groups(current_groups)
+
+    # calculates mean rps score
+    cv_mean = fold_rps.mean()
+
+    # calculates standard deviation of cross validation rps values for current group of features. if
+    # statement is safety net to avoid dividing by zero error
+    cv_std = fold_rps.std(ddof=1) if len(fold_rps) > 1 else 0.0
+
+    # calculates standard error of rps values for this current group based on the n-fold tss validation
+    cv_se = cv_std / np.sqrt(RFECV_N_SPLITS)
+
+    # printing to keep track of backwards elimination progress
+    print(f"Step {step}: {len(current_groups)} group(s) remaining, CV RPS = {cv_mean:.4f} "
+          f"(+/- SE {cv_se:.4f})")
+    print()
+
+    # stores results of backwards elimination in dict and appends to rfecv_results list
+    rfecv_results.append({
+        "step": step,
+        "n_groups": len(current_groups),
+        "cv_rps_mean": cv_mean,
+        "cv_rps_std": cv_std,
+        "cv_rps_se": cv_se,
+        "groups_present": [", ".join(g) for g in current_groups],
+    })
+
+    # breaks loop if all groups have been looped through
+    if len(current_groups) == 1:
+        break  # nothing left to eliminate
+
+
+
+    # builds fresh pipeline for current groups
+    importance_pipeline, importance_team_cols = build_pipeline_for_groups(current_groups)
+
+    #  manually computes sample weighting and stores it in importance_sample_weights
+    importance_sample_weights = compute_sample_weight(
+        class_weight="balanced", y=classifier_training_answers_encoded
+    )
+
+    # fits current model on training data
+    importance_pipeline.fit(
+        training_input, classifier_training_answers_encoded,
+        model__sample_weight=importance_sample_weights,
+    )
+
+
+    # gets the feature names out from the preprocessing step and assigns them to output_names
+    output_names = importance_pipeline.named_steps["preprocessing"].get_feature_names_out()
+
+    # gets the importances for each feature out of the pipeline. importances are calculated per feature not
+    # per group
+    importances = importance_pipeline.named_steps["model"].feature_importances_
+
+    # creates a dict that ties feature names to importances
+    output_name_to_importance = dict(zip(output_names, importances))
+
+    # collects group importances into a list
+    group_importances = [
+        get_group_importance(output_name_to_importance, group, importance_team_cols)
+        for group in current_groups
+    ]
+
+    # obtains the lowest importance value from the current group
+    least_important_idx = int(np.argmin(group_importances))
+
+    # removes the least important group
+    eliminated_group = current_groups.pop(least_important_idx)
+    print(f"   Eliminated: {', '.join(eliminated_group)} "
+          f"(summed gain importance = {group_importances[least_important_idx]:.5f})")
+    print()
+
+# converts the list of dicts into a pandas dataframe
+rfecv_results_df = pd.DataFrame(rfecv_results)
+
+# saves results to a csv
+rfecv_results_df.to_csv("rfecv_xgb_classifier_results.csv", index=False)
 
