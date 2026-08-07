@@ -102,8 +102,8 @@ label_encoder = LabelEncoder()
 label_encoder.fit(classifier_training_answers)
 
 # transforms the data labels A, D, H on the training data into numerical labels 0, 1, 2
-classifier_training_answers = label_encoder.transform(classifier_training_answers)
-classifier_test_answers = label_encoder.transform(classifier_test_answers)
+classifier_training_answers_encoded = label_encoder.transform(classifier_training_answers)
+classifier_test_answers_encoded = label_encoder.transform(classifier_test_answers)
 
 # create dict to print label mapping
 label_mapping = dict(zip(label_encoder.classes_, range(len(label_encoder.classes_))))
@@ -414,12 +414,12 @@ from sklearn.utils.class_weight import compute_sample_weight
 
 # produces vector of associated weights for each training answer label to ensure classes are balanced in
 # the training set.
-sample_weights = compute_sample_weight(class_weight="balanced", y=classifier_training_answers)
+sample_weights = compute_sample_weight(class_weight="balanced", y=classifier_training_answers_encoded)
 
 
 # trains model on designated training set using weighted sampling
 classifier_pipeline.fit(
-    training_input, classifier_training_answers,
+    training_input, classifier_training_answers_encoded,
     model__sample_weight=sample_weights,
 )
 
@@ -436,14 +436,15 @@ train_prob_dist = classifier_pipeline.predict_proba(training_input)
 classes_order_encoded = [0, 1, 2]  # A, D, H
 
 # produces train RPS score
-train_rps = rps_score(classifier_training_answers.tolist(), train_prob_dist, classes_order=classes_order_encoded)
+train_rps = rps_score(classifier_training_answers_encoded.tolist(), train_prob_dist,
+                      classes_order=classes_order_encoded)
 
 # produces test RPS score
-test_rps = rps_score(classifier_test_answers.tolist(), test_prob_dist, classes_order=classes_order_encoded)
+test_rps = rps_score(classifier_test_answers_encoded.tolist(), test_prob_dist, classes_order=classes_order_encoded)
 
 # Generates classifier report for model being fitted
 classifier_report = classification_report(
-    classifier_test_answers, classifier_predicted_result,
+    classifier_test_answers_encoded, classifier_predicted_result,
     target_names=label_encoder.inverse_transform([0, 1, 2]),
 )
 
@@ -455,6 +456,241 @@ print(f"Train RPS: {train_rps:.4f}")
 print(f"Test RPS:  {test_rps:.4f}")
 
 
+#--------------------------------------------------------------------------------------------------------
+
+# permutation importance
+
+from sklearn.metrics import accuracy_score
+
+N_REPEATS = 50          # more repeats -> more stable estimate, at linear extra cost
+RANDOM_STATE = 42
+
+def grouped_permutation_importance(pipeline, X, y_true, groups, classes_order,
+                                    n_repeats=N_REPEATS, random_state=RANDOM_STATE):
+    '''
+
+    :param pipeline: pipeline containing model and data preprocessing
+    :param X: contains input test data
+    :param y_true: contains true labels of test data
+    :param groups: list of lists - contains groups that are to be investigated/shuffled in perm. importance
+    :param classes_order: this tells you the class order of the prob. dist (A, D, H)
+    :param n_repeats: no. of times each group gets shuffled and rescored in perm. importance before averaging
+    :param random_state: random state used for model
+    :return: list of dictionaries corresponding to the groups shuffled in permutation importance
+    '''
+
+    # produces controlled randomness for permutation importance
+    rng = np.random.default_rng(random_state)
+
+    # converts actual test data labels into a list
+    y_true_list = list(y_true)
+
+    # calculates length of input test data
+    n_rows = len(X)
+
+    # calculates baseline (unchanged dataset) probability distribution for test data fixtures
+    baseline_proba = pipeline.predict_proba(X)
+
+    # calculates baseline rps score for test data fixtures
+    baseline_rps = rps_score(y_true_list, baseline_proba, classes_order=classes_order)
+
+    # holds the baseline predicted labels. This takes the classes order array and indexes the correct label
+    # based upon the largest predicted value in the probability distribution.
+
+    # [np.argmax(baseline_proba, axis=1)] gets the largest index value of each row
+    baseline_preds = np.array(classes_order)[np.argmax(baseline_proba, axis=1)]
+
+    # calculates baseline accuracy by comparing true labels to baseline predictions
+    baseline_accuracy = accuracy_score(y_true_list, baseline_preds)
+
+
+    # conducting the permutation importance and subsequently storing the results
+    results = []
+
+    # looping through permutation importance groups
+    for group in groups:
+
+
+        # for each group we want to store the accuracy and RPS associated with each n_repeat and then
+        # calculate the mean
+
+        # stores repeat RPS
+        repeat_rps = []
+
+        # stores repeat accuracy
+        repeat_accuracy = []
+
+        # loop conducts accuracy and RPS calculation and stores it to a list 'n_repeat' times
+        for _ in range(n_repeats):
+
+            # creates a random reordering of the numbers 0 to 'n_rows'
+            shuffle_idx = rng.permutation(n_rows)
+
+            # creates a copy of the input feature set
+            X_shuffled = X.copy()
+
+
+            # shuffle every column in the group using the SAME index order, so their
+            # mutual correlation structure survives the shuffle - only their relationship
+            # to the target and to the rest of the features is broken
+
+            # X.loc[:, group].values pulls out the columns in 'group' i.e. the ones that are being shuffled
+            # .values converts them into a regular numpy array. [shuffle_idx] reorders this said array in
+            # with the reordering defined above
+            X_shuffled.loc[:, group] = X.loc[:, group].values[shuffle_idx]
+
+
+            # calculated probability distribution of each fixture in test set when 'group' has been shuffled
+            shuffled_proba = pipeline.predict_proba(X_shuffled)
+
+            # calculates and appends repeat rps to the relevant list
+            repeat_rps.append(rps_score(y_true_list, shuffled_proba, classes_order=classes_order))
+
+            # predicts classes on test set after 'group' has been shuffled
+            shuffled_preds = np.array(classes_order)[np.argmax(shuffled_proba, axis=1)]
+
+            # calculates and appends repear accuracy to relevant list
+            repeat_accuracy.append(accuracy_score(y_true_list, shuffled_preds))
+
+        # converts repeat rps list into a numpy array
+        repeat_rps = np.array(repeat_rps)
+
+        # converts repeat accuracy list into a numpy array
+        repeat_accuracy = np.array(repeat_accuracy)
+
+        # appends dict of information to results list for a given permutation group
+        results.append({
+            "feature_group": ", ".join(group),
+            "n_features_in_group": len(group),
+            "baseline_rps": baseline_rps,
+            "mean_shuffled_rps": repeat_rps.mean(),
+            "rps_importance_mean": repeat_rps.mean() - baseline_rps,   # RPS: higher = worse, so this is positive when the group matters
+            "rps_importance_std": repeat_rps.std(ddof=1),
+            "baseline_accuracy": baseline_accuracy,
+            "mean_shuffled_accuracy": repeat_accuracy.mean(),
+            "accuracy_importance_mean": baseline_accuracy - repeat_accuracy.mean(),  # accuracy: higher = better, so this is positive when the group matters
+            "accuracy_importance_std": repeat_accuracy.std(ddof=1),
+        })
+    # converts list of dicts into a pandas dataframe. Each key is now a column
+    return pd.DataFrame(results)
+
+
+# actually conducts the permutation importance
+permutation_importance_results = grouped_permutation_importance(
+    pipeline=classifier_pipeline,
+    X=test_input,
+    y_true=classifier_test_answers_encoded,
+    groups=permutation_groups,
+    classes_order=classes_order_encoded,
+)
+
+
+# sorts the permutation importance groups by RPS importance (primary metric)
+permutation_importance_results = permutation_importance_results.sort_values(
+    "rps_importance_mean", ascending=False
+).reset_index(drop=True)
+
+# printing output of permutation importance
+#print(f"\nGrouped permutation importance ({N_REPEATS} repeats per group, test set):")
+
+# prints the actual permutation importance results - not very clear
+#print(permutation_importance_results.to_string(index=False))
+
+#----------------------------------------------------------------------------------------------------------
+# significance testing - ensures we can identify the features that are meaningfully important
+
+from scipy import stats
+from statsmodels.stats.multitest import multipletests
+
+# conducting significance tests to determine whether calculated importance of groups is 'significant'
+def add_significance_test(results_df, n_repeats=N_REPEATS):
+    '''
+
+    :param results_df: input pandas dataframe that holds permutation importance results
+    :param n_repeats: number of repeats in permutation importance
+    :return: returns dataframe with added column of significant(TRUE) or insignificant (FALSE)
+    '''
+
+    # one-sample t-test: is the mean importance significantly different from 0?
+
+    # calculates standard error for all groups
+    standard_error = results_df["rps_importance_std"] / np.sqrt(n_repeats)
+
+    # tells you how many standard errors from 0 the rps importance for each group is
+    t_statistic = results_df["rps_importance_mean"] / standard_error
+
+    # 1 sided test - only positive importance (shuffling hurt performance) is meaningful
+
+    # computes a one tailed p-value using t-statistic
+    results_df["p_value"] = 1 - stats.t.cdf(t_statistic, df=n_repeats - 1)
+
+    # labels any feature group with a p-value less than 0.05 as false, under the column "significant at 05
+    # uncorrected". uncorrected because if you run 66 tests at 5% a few groups that are insignificant would
+    # come back as significant.
+    results_df["significant_at_05_uncorrected"] = results_df["p_value"] < 0.05
+
+    # runs Benjamini-Hocheberg Procedure to reduce prevalence of false positives.
+    # rejected - True/False value, p_adjusted is the adjusted p-value, _, alphacSidac and alphacBonf
+    rejected, p_adjusted, _, _ = multipletests(results_df["p_value"], alpha=0.05, method="fdr_bh")
+
+    # assigns p-value and accepted/rejected
+    results_df["p_value_fdr_adjusted"] = p_adjusted
+    results_df["significant_at_05_fdr"] = rejected
+
+    # returns updated dataframe with significance testing column
+    return results_df
+
+# conducts significance testing on permutation importance results
+permutation_importance_results = add_significance_test(permutation_importance_results)
+
+# adds another key "importance percenage of baseline" to each row
+permutation_importance_results["importance_pct_of_baseline"] = (
+    permutation_importance_results["rps_importance_mean"]
+    / permutation_importance_results["baseline_rps"] * 100
+)
+
+
+
+# deriving the significance floor empirically (mean + 1 SD of the 10 noise-control features)
+
+# selects rows that start with 'random_noise_feature'
+noise_rows = permutation_importance_results[
+    permutation_importance_results["feature_group"].str.startswith("random_noise_feature_")
+]
+
+# safety net to identify if there is a mislablled noise feature in the feature set
+if len(noise_rows) != N_NOISE_FEATURES:
+    raise ValueError(
+        f"expected {N_NOISE_FEATURES} noise control features in results, found "
+        f"{len(noise_rows)} - make sure they were added to numeric_stat_columns BEFORE "
+        f"the correlation clustering step."
+    )
+
+# toggle for setting noise floor. =1 is mean of noise + 1 standard error
+NOISE_FLOOR_MARGIN_SD = 1
+
+# pulls out importance percentage of baseline for all noise columns and calculates the standard deviation
+noise_floor_std = noise_rows["importance_pct_of_baseline"].std(ddof=1)
+
+# adds the mean importance percentage of baseline importance from the 10 noise columns and adds it to the
+# n times the noise floor standard deviation, where n is defined above
+PRACTICAL_EFFECT_FLOOR_PCT = (
+    noise_rows["importance_pct_of_baseline"].mean() + NOISE_FLOOR_MARGIN_SD * noise_floor_std
+)
+
+# prints the noise floor information
+print(f"\nEmpirically-derived practical effect-size floor "
+      f"({N_NOISE_FEATURES} noise control features: "
+      f"noise floor:{PRACTICAL_EFFECT_FLOOR_PCT:.4f}% of baseline RPS")
+
+# adds a column to the results dataframe that identifies if feature groups are practically important
+permutation_importance_results["practically_important"] = (
+    permutation_importance_results["significant_at_05_fdr"]
+    & (permutation_importance_results["importance_pct_of_baseline"] > PRACTICAL_EFFECT_FLOOR_PCT)
+)
+
+# saves results to csv
+permutation_importance_results.to_csv("xgb_classifier_permutation_importance.csv", index=False)
 
 
 
