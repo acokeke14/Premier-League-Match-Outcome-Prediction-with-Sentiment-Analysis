@@ -35,3 +35,13 @@ have implemented the preliminary random forest model for both regression and cla
   Also made decision to reduce scope further into just two types of models (random forest and one other) due to time constraints to ensure that the work is of
    a high quality. Next step is implementing backwards elimination for feature selection and an overall
    performance evaluation for both RF models. before doing some sentiment analysis background work.
+
+
+
+ 7th August
+
+ have conducted sentiment analysis via LLM and via VADER analysis and compiled the results into a dataset.
+ Have also added pi-ratings and other relevant metrics to dataset to bolster overall performance. Have now
+ completed model for XGBoost and only need to write up the results and methodology. RandomForest code needs
+ slight tweaking as i decided to change to ordinal home/away team encoding rather than one-hot encoding. Seems
+  to have improved results for XGBoost.
