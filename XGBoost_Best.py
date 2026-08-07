@@ -951,18 +951,96 @@ while len(current_groups) >= 1:
         for group in current_groups
     ]
 
-    # obtains the lowest importance value from the current group
+    # obtains the lowest importance value index from the current group
     least_important_idx = int(np.argmin(group_importances))
 
     # removes the least important group
     eliminated_group = current_groups.pop(least_important_idx)
     print(f"   Eliminated: {', '.join(eliminated_group)} "
-          f"(summed gain importance = {group_importances[least_important_idx]:.5f})")
+          f"(normalized summed gain importance fraction = {group_importances[least_important_idx]:.5f})")
     print()
 
 # converts the list of dicts into a pandas dataframe
 rfecv_results_df = pd.DataFrame(rfecv_results)
 
 # saves results to a csv
-rfecv_results_df.to_csv("rfecv_xgb_classifier_results.csv", index=False)
+rfecv_results_df.to_csv("xgb_classifier_rfecv_results.csv", index=False)
 
+
+# selecting the best set of features
+
+# selecting the index of the row with the lowest cv_rps mean from the pandas dataframe and storing in
+# 'best_row'
+best_row = rfecv_results_df.loc[rfecv_results_df["cv_rps_mean"].idxmin()]
+
+# sourcing the best cv_rps score
+best_score = best_row["cv_rps_mean"]
+
+# sourcing the standard error of the best cv_rps score
+best_se = best_row["cv_rps_se"]
+
+# sourcing the best row within one standard error of the best
+
+# selects the rows that have a mean cv_rps within one standard error of the lowest value in the whole dataset
+within_one_se = rfecv_results_df[rfecv_results_df["cv_rps_mean"] <= best_score + best_se]
+
+# returning the row with the lowest value in the column 'n_groups' from 'within_one_se'
+one_se_row = within_one_se.loc[within_one_se["n_groups"].idxmin()]
+
+
+# printing best result numbers
+print(f"\nSimple best: {int(best_row['n_groups'])} group(s), CV RPS = {best_score:.4f}")
+print(f"1-SE rule:   {int(one_se_row['n_groups'])} group(s), CV RPS = {one_se_row['cv_rps_mean']:.4f} "
+      f"(overall 'best score' band: {best_score + best_se:.4f})")
+
+
+
+
+# ploting CV RPS vs number of groups remaining
+
+
+# creates figure (width, height)
+fig, ax = plt.subplots(figsize=(10, 6))
+
+
+# plots number of groups vs cv_rps
+ax.errorbar(rfecv_results_df["n_groups"], rfecv_results_df["cv_rps_mean"],
+            yerr=rfecv_results_df["cv_rps_se"], marker="o", markersize=3, linewidth=1)
+
+
+# creates verticle line at 'simple best' number of groups
+ax.axvline(x=best_row["n_groups"], color="green", linestyle="--",
+           label=f"Best ({int(best_row['n_groups'])} groups)")
+
+# creates vertical line at '1-SE best' number of groups
+ax.axvline(x=one_se_row["n_groups"], color="orange", linestyle="--",
+           label=f"1-SE ({int(one_se_row['n_groups'])} groups)")
+
+
+# xlabel
+ax.set_xlabel("Number of groups remaining")
+
+# ylabel
+ax.set_ylabel("CV RPS (TimeSeriesSplit, lower is better)")
+
+# graph title
+ax.set_title("Grouped RFECV: CV RPS vs. number of feature groups (XGBoost)")
+
+# makes axis read left-to-right as elimination progresses (all groups -> 1 group)
+ax.invert_xaxis()
+
+# adds axis legend
+ax.legend()
+
+# cleanliness of graph
+fig.tight_layout()
+
+# saves figure to png
+fig.savefig("xgb_classifier_rfecv_curve.png", dpi=200)
+
+# closes figure
+plt.close(fig)
+
+# printing cleanliness
+print("\nSaved elimination path to rfecv_xgb_classifier_results.csv and curve to "
+      "xgb_classifier_rfecv_curve.png")
