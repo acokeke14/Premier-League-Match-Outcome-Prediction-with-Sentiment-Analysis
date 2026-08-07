@@ -23,7 +23,7 @@ from sklearn.metrics import classification_report
 # data processing: load in csv, make sure it can be read, Sort fixtures so that they are in chronological
 # order, break up csv into appropriate columns that can be fed into the pipeline/model.
 
-dataset = "Fotmob_Dataset/model_input.csv"
+dataset = "Fotmob_Dataset/model_input_full_features_with_pi_ratings.csv"
 
 # load csv. The date column is assumed to be sorted in chronological order already
 match_data = pd.read_csv(dataset, encoding="utf-8-sig", na_values=["N/A"])
