@@ -606,7 +606,7 @@ for search_seed in search_seeds_to_test:
         ("preprocessing", preprocessing),
         ("model", RandomForestClassifier(
             random_state=FIXED_MODEL_SEED,  # constant model seed
-            n_jobs=-1,
+            n_jobs=1,
             class_weight="balanced",
         )),
     ])
