@@ -344,7 +344,7 @@
 # #---------------------------------------------------------------------------------------------------------
 # # writing results to CSV
 #
-# csv_filename = "top5_rf_VADER_classifier_results_model_seed_check.csv"
+# csv_filename = "top5_rf_VADE R_classifier_results_model_seed_check.csv"
 #
 # # column names in csv
 # fixed_fieldnames = [
