@@ -45,3 +45,13 @@ have implemented the preliminary random forest model for both regression and cla
  completed model for XGBoost and only need to write up the results and methodology. RandomForest code needs
  slight tweaking as i decided to change to ordinal home/away team encoding rather than one-hot encoding. Seems
   to have improved results for XGBoost.
+
+
+  17th August
+
+  Have now implemented ordinal encoding for both Random Forest and XGBoost models and compared them to
+  each other and standard benchmarks such as betting odds, frequency based comparison, and home win only. I
+  have also written up the data analysis for these models. They can be considered completed. The remaining
+  work is to implement a logistic regression model as a third model for comparison as I think it would better
+  help answer the research questions regarding feature importance especially given its not a tree-based model
+  in the way that RF and XGB are. Also need to implement the suggested feedback on my viva slides.
