@@ -14,6 +14,8 @@ XGB vs Betting Odds   ┘
 '''
 #------------------------------------------------------------------------------------------------------
 
+# importing relevant modules
+
 import numpy as np
 import pandas as pd
 
@@ -77,7 +79,8 @@ def rps_per_match(y_true, y_proba, classes_order):
 
 classes_order = ['A', 'D', 'H']
 
-# read in data - same pattern as the evaluation metrics script
+# read in data - same pattern as the evaluation metrics script. This reads in Bet365 odds data as well as
+# the feature set data
 
 dataset = "Fotmob_Dataset/model_input_full_features_with_pi_ratings.csv"
 odds_path = "Fotmob_Dataset/betting_odds_final_file.csv"

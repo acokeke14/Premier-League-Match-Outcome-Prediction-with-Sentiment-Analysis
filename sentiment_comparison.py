@@ -41,6 +41,7 @@ classes_order_encoded = [0, 1, 2]
 
 #---------------------------------------------------------------------------------------------------------
 
+# initial data preprocessing. Reads in data and sorts chronologically
 dataset = "Fotmob_Dataset/model_input_full_features_with_pi_ratings.csv"
 match_data = pd.read_csv(dataset, encoding="utf-8-sig", na_values=["N/A"])
 
@@ -50,11 +51,14 @@ match_data = match_data.sort_values("date").reset_index(drop=True)
 classifier_output_column = "full_time_result"
 team_name_columns = ["home_team", "away_team"]
 
+# columns that are to be excluded from ALL models i.e. identification columns and data leakage threats
 base_excluded_columns = [
     "home_score", "away_score", "full_time_result", "season", "match_id", "date",
     "is_matchweek1",
 ]
 
+
+# dict holding all of the columns that are to be excluded for each model type: base, VADER, LLM
 sentiment_variants = {
     "base":  base_excluded_columns + ["home_sentiment_vader", "away_sentiment_vader",
                                         "home_sentiment_llm", "away_sentiment_llm"],
@@ -62,18 +66,21 @@ sentiment_variants = {
     "llm":   base_excluded_columns + ["home_sentiment_vader", "away_sentiment_vader"],
 }
 
-
+# stores all numeric columns into a list
 all_numeric_cols_across_variants = [
     c for c in match_data.columns
     if c not in base_excluded_columns and c not in team_name_columns
 ]
 
+# removes rows with missing data as per usual
 initial_rows = len(match_data)
 match_data = match_data.dropna(subset=list(all_numeric_cols_across_variants)).reset_index(drop=True)
 rows_removed = initial_rows - len(match_data)
 print(f"Removed {rows_removed} matches with incomplete rolling-average history. "
       f"{len(match_data)} matches remain.")
 
+
+# defines train/test separation point and defines the relevant columns from the feature set
 separation_point = int(len(match_data) * 0.8)
 match_results = match_data[classifier_output_column].copy()
 
@@ -87,7 +94,7 @@ classifier_training_answers_encoded = label_encoder.transform(classifier_trainin
 classifier_test_answers_encoded = label_encoder.transform(classifier_test_answers)
 print("Label encoder classes:", label_encoder.classes_)
 
-
+# Final hyperparameter configurations for both models
 RF_FINAL_CONFIG = dict(
     n_estimators=279, max_depth=7, min_samples_split=10, min_samples_leaf=12,
     max_features=0.5, min_impurity_decrease=0.005, bootstrap=True, max_samples=0.7,
@@ -110,6 +117,8 @@ xgb_sample_weights = compute_sample_weight(class_weight="balanced", y=classifier
 rf_proba = {}    # variant name -> test-set predict_proba array
 xgb_proba = {}
 
+# loops through the excluded columns for each model type, creates a feature set that excludes said excluded
+# columns, and then creates and fits an XGB model and a RF model
 for variant_name, excluded_columns in sentiment_variants.items():
 
     # builds this variant's own feature set from the shared match_data
@@ -128,13 +137,16 @@ for variant_name, excluded_columns in sentiment_variants.items():
     ])
 
     #-------------------------------------------------------------------------------------------------
-    # Random Forest for this variant
+    # Random Forest for this variant (again, variant is base/vader/llm)
 
     rf_pipeline = Pipeline(steps=[
         ("preprocessing", preprocessing),
         ("model", RandomForestClassifier(**RF_FINAL_CONFIG)),
     ])
+
+    # trains the model to the training data
     rf_pipeline.fit(training_input, classifier_training_answers)
+    # stores the RF variant probability distribution into the RF_proba dict under the key 'variant_name'
     rf_proba[variant_name] = rf_pipeline.predict_proba(test_input)
 
     print(f"RF [{variant_name}] classes_ order:", rf_pipeline.named_steps["model"].classes_)
@@ -165,8 +177,8 @@ print("xgb_proba keys:", list(xgb_proba.keys()))
 
 
 #---------------------------------------------------------------------------------------------------------
-# Step 3: per-match RPS for every variant, then Friedman -> Wilcoxon -> BH, run SEPARATELY for
-# RF and XGBoost
+# Step 3: calculates per-match RPS for every variant and stores it in the associated model based dict with
+# a key that is the variant name,as defined previous
 
 rf_per_match = {
     variant: rps_per_match(classifier_test_answers.tolist(), proba, classes_order=classes_order)
@@ -178,12 +190,15 @@ xgb_per_match = {
     for variant, proba in xgb_proba.items()
 }
 
-# cross-check
+# cross-check - mean of these RPS values in the per match dict should match the one produced from the RPS
+# score in other scripts.
 for model_name, per_match_dict in [("RF", rf_per_match), ("XGBoost", xgb_per_match)]:
     for variant, values in per_match_dict.items():
         print(f"{model_name} [{variant}] mean RPS: {values.mean():.4f}")
 
 #---------------------------------------------------------------------------------------------------------
+
+# function that conducts the significance testing for the models created above.
 def run_sentiment_significance_pipeline(per_match_dict, model_name):
     '''
     :param per_match_dict: dict of {"base": array, "vader": array, "llm": array} - per-match
@@ -193,12 +208,14 @@ def run_sentiment_significance_pipeline(per_match_dict, model_name):
     no significant difference (in which case no pairwise tests are run at all)
     '''
 
+    # separates the per match RPS into its own variables
     base, vader, llm = per_match_dict["base"], per_match_dict["vader"], per_match_dict["llm"]
 
     # single omnibus test: is there ANY difference among the three variants at all?
     friedman_statistic, friedman_p = friedmanchisquare(base, vader, llm)
     print(f"\n{model_name} Friedman test: statistic={friedman_statistic:.4f}, p-value={friedman_p:.4f}")
 
+    # if friedman test returns not significant (p>= 0.05), print the below. Otherwise the above occurs
     if friedman_p >= 0.05:
         print(f"{model_name}: Friedman test not significant - no pairwise tests conducted, "
               f"no evidence any sentiment variant differs from the others.")
@@ -212,6 +229,8 @@ def run_sentiment_significance_pipeline(per_match_dict, model_name):
     wilcoxon_statistics = []
     raw_p_values = []
 
+#   calculates the raw p values and wilcoxon t-statistic for each comparison pair and stores them
+    #   appropriately
     for a, b in pairs:
         statistic, p_value = wilcoxon(per_match_dict[a], per_match_dict[b])
         comparison_names.append(f"{model_name}: {a} vs {b}")
@@ -222,6 +241,7 @@ def run_sentiment_significance_pipeline(per_match_dict, model_name):
     # Benjamini-Hochberg applied jointly across these 3 p-values -
     rejected, p_adjusted, _, _ = multipletests(raw_p_values, alpha=0.05, method="fdr_bh")
 
+    # stores the above results in a pandas dataframe
     results_df = pd.DataFrame({
         "comparison": comparison_names,
         "wilcoxon_statistic": wilcoxon_statistics,
