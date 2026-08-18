@@ -14,7 +14,8 @@ from sklearn.utils.class_weight import compute_sample_weight
 from scipy.stats import friedmanchisquare, wilcoxon
 from statsmodels.stats.multitest import multipletests
 from itertools import combinations
-
+from sklearn.preprocessing import StandardScaler, RobustScaler
+from sklearn.linear_model import LogisticRegression
 #---------------------------------------------------------------------------------------------------------
 # RPS per-match function
 
@@ -66,6 +67,15 @@ sentiment_variants = {
     "llm":   base_excluded_columns + ["home_sentiment_vader", "away_sentiment_vader"],
 }
 
+LR_sentiment_variants = {
+    "base":  base_excluded_columns + ["home_sentiment_vader", "away_sentiment_vader",
+                                        "home_sentiment_llm", "away_sentiment_llm", "home_team", "away_team"],
+    "vader": base_excluded_columns + ["home_sentiment_llm", "away_sentiment_llm", "home_team", "away_team"],
+    "llm":   base_excluded_columns + ["home_sentiment_vader", "away_sentiment_vader", "home_team", "away_team"],
+
+
+}
+
 # stores all numeric columns into a list
 all_numeric_cols_across_variants = [
     c for c in match_data.columns
@@ -107,6 +117,15 @@ XGB_FINAL_CONFIG = dict(
     objective="multi:softprob", num_class=3, random_state=42, n_jobs=1,
 )
 
+LR_FINAL_CONFIG = dict(
+        C=0.056605,
+        l1_ratio=0.765096,
+        solver="saga",
+        tol=1e-3,
+        max_iter=10000,
+        class_weight="balanced",
+        random_state=42,
+    )
 
 #---------------------------------------------------------------------------------------------------------
 # fit RF and XGBoost for each of the three sentiment variants
@@ -116,6 +135,7 @@ xgb_sample_weights = compute_sample_weight(class_weight="balanced", y=classifier
 
 rf_proba = {}    # variant name -> test-set predict_proba array
 xgb_proba = {}
+LR_proba = {}
 
 # loops through the excluded columns for each model type, creates a feature set that excludes said excluded
 # columns, and then creates and fits an XGB model and a RF model
@@ -172,9 +192,42 @@ for variant_name, excluded_columns in sentiment_variants.items():
 
     print(f"Fitted variant: {variant_name} (RF and XGBoost both complete)\n")
 
+for LR_variant_name, LR_excluded_columns in LR_sentiment_variants.items():
+
+    # builds this variant's own feature set from the shared match_data
+    LR_feature_columns = [c for c in match_data.columns if c not in LR_excluded_columns]
+    LR_numeric_stat_columns = [c for c in LR_feature_columns if c not in team_name_columns]
+
+    LR_feature_data = match_data[LR_feature_columns].copy()
+    LR_training_input = LR_feature_data[:separation_point]
+    LR_test_input = LR_feature_data[separation_point:]
+
+    # fresh preprocessing step per variant, since numeric_stat_columns differs (VADER/LLM
+    # variants include 2 extra sentiment columns that base doesn't have)
+    LR_preprocessing = RobustScaler()
+
+    #-------------------------------------------------------------------------------------------------
+    # Logistic Regressor for this variant (again, variant is base/vader/llm)
+
+    LR_pipeline = Pipeline(steps=[
+        ("preprocessing", LR_preprocessing),
+        ("model", LogisticRegression(**LR_FINAL_CONFIG)),
+    ])
+
+    # trains the model to the training data
+    LR_pipeline.fit(LR_training_input, classifier_training_answers)
+    # stores the RF variant probability distribution into the RF_proba dict under the key 'variant_name'
+    LR_proba[LR_variant_name] = LR_pipeline.predict_proba(LR_test_input)
+
+    print(f"LR [{LR_variant_name}] classes_ order:", LR_pipeline.named_steps["model"].classes_)
+
+
+    print(f"Fitted variant: {LR_variant_name} (LR complete)\n")
+
+
 print("rf_proba keys:", list(rf_proba.keys()))
 print("xgb_proba keys:", list(xgb_proba.keys()))
-
+print("LR_proba keys:", list(LR_proba.keys()))
 
 #---------------------------------------------------------------------------------------------------------
 # Step 3: calculates per-match RPS for every variant and stores it in the associated model based dict with
@@ -190,9 +243,15 @@ xgb_per_match = {
     for variant, proba in xgb_proba.items()
 }
 
+# creates a dictionary of RPS per match with keys being the names of each model variant
+LR_per_match = {
+    variant: rps_per_match(classifier_test_answers.tolist(), proba, classes_order=classes_order)
+    for variant, proba in LR_proba.items()
+}
+
 # cross-check - mean of these RPS values in the per match dict should match the one produced from the RPS
 # score in other scripts.
-for model_name, per_match_dict in [("RF", rf_per_match), ("XGBoost", xgb_per_match)]:
+for model_name, per_match_dict in [("RF", rf_per_match), ("XGBoost", xgb_per_match), ("LR", LR_per_match)]:
     for variant, values in per_match_dict.items():
         print(f"{model_name} [{variant}] mean RPS: {values.mean():.4f}")
 
@@ -254,6 +313,7 @@ def run_sentiment_significance_pipeline(per_match_dict, model_name):
 #---------------------------------------------------------------------------------------------------------
 rf_sentiment_results = run_sentiment_significance_pipeline(rf_per_match, "RF")
 xgb_sentiment_results = run_sentiment_significance_pipeline(xgb_per_match, "XGBoost")
+LR_sentiment_results = run_sentiment_significance_pipeline(LR_per_match, "LogisticRegression")
 
 print("\nRF sentiment comparison results:")
 print(rf_sentiment_results if rf_sentiment_results is not None else "No significant difference found (Friedman).")
@@ -261,12 +321,20 @@ print(rf_sentiment_results if rf_sentiment_results is not None else "No signific
 print("\nXGBoost sentiment comparison results:")
 print(xgb_sentiment_results if xgb_sentiment_results is not None else "No significant difference found (Friedman).")
 
+print("\nLogisticRegression sentiment comparison results:")
+print(LR_sentiment_results if LR_sentiment_results is not None else "No significant difference found ("
+                                                                    "Friedman).")
+
+
+
 # saving results - only writes a CSV for a model if Friedman actually found something worth
 # reporting pairwise; otherwise there's nothing meaningful to save for that model
 if rf_sentiment_results is not None:
     rf_sentiment_results.to_csv("rf_sentiment_significance_results.csv", index=False)
 if xgb_sentiment_results is not None:
     xgb_sentiment_results.to_csv("xgb_sentiment_significance_results.csv", index=False)
+if LR_sentiment_results is not None:
+    LR_sentiment_results.to_csv("LR_sentiment_significance_results.csv", index=False)
 
 
 

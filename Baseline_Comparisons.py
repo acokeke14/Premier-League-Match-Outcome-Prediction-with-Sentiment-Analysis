@@ -30,7 +30,8 @@ from sklearn.utils.class_weight import compute_sample_weight
 
 from scipy.stats import wilcoxon
 from statsmodels.stats.multitest import multipletests
-
+from sklearn.preprocessing import StandardScaler, RobustScaler
+from sklearn.linear_model import LogisticRegression
 #-------------------------------------------------------------------------------------------------------------
 
 # regular RPS function
@@ -130,11 +131,16 @@ print(f"Removed {rows_removed} matches with incomplete rolling-average history. 
 separation_point = int(len(match_data) * 0.8)
 
 feature_data = match_data[feature_columns].copy()
+LR_feature_columns = [col for col in feature_columns if col not in team_name_columns]
+LR_data = match_data[LR_feature_columns].copy()
 odds_dataset = odds_data.copy()
 match_results = match_data[classifier_output_column].copy()
 
 training_input = feature_data[:separation_point]
 test_input = feature_data[separation_point:]
+
+LR_training_input = LR_data[:separation_point]
+LR_testing_input = LR_data[separation_point:]
 
 training_odds = odds_dataset[:separation_point]
 testing_odds = odds_dataset[separation_point:]
@@ -154,6 +160,9 @@ preprocessing = ColumnTransformer(transformers=[
     ("numeric_stats", "passthrough", numeric_stat_columns),
     ("team_names", OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1), team_name_columns),
 ])
+
+LR_preprocessing = RobustScaler()
+
 
 #---------------------------------------------------------------------------------------------------------
 # Random Forest - final recurrence-selected configuration
@@ -220,7 +229,24 @@ xgb_pipeline.fit(
 )
 xgb_test_proba = xgb_pipeline.predict_proba(test_input)
 
+#---------------------------------------------------------------------------------------------------------
 
+
+LR_pipeline = Pipeline(steps=[
+    ("preprocessing", LR_preprocessing),
+    ("model", LogisticRegression(
+        C=0.056605,
+        l1_ratio=0.765096,
+        solver="saga",
+        tol=1e-3,
+        max_iter=10000,
+        class_weight="balanced",
+        random_state=42,
+    )),
+])
+
+LR_pipeline.fit(LR_training_input, classifier_training_answers)
+LR_test_proba = LR_pipeline.predict_proba(LR_testing_input)
 
 #---------------------------------------------------------------------------------------------------------
 # baselines: home-only, frequency, and betting odds
@@ -252,6 +278,7 @@ rf_per_match = rps_per_match(classifier_test_answers.tolist(), rf_test_proba, cl
 home_win_per_match = rps_per_match(classifier_test_answers.tolist(), home_win_test_proba, classes_order=classes_order)
 frequency_per_match = rps_per_match(classifier_test_answers.tolist(), frequency_test_proba, classes_order=classes_order)
 odds_per_match = rps_per_match(classifier_test_answers.tolist(), odds_test_proba, classes_order=classes_order)
+LR_per_match = rps_per_match(classifier_test_answers.tolist(), LR_test_proba, classes_order=classes_order)
 
 # XGBoost pairs with the ENCODED labels (0/1/2), since that's what it was trained and evaluated
 # against - classes_order becomes [0, 1, 2] here rather than ['A','D','H']
@@ -262,7 +289,7 @@ xgb_per_match = rps_per_match(classifier_test_answers_encoded.tolist(), xgb_test
 # same 374 matches in the exact same order, or the pairwise Wilcoxon tests below would be
 # silently comparing mismatched matches against each other
 print("Lengths:", len(rf_per_match), len(xgb_per_match), len(home_win_per_match),
-      len(frequency_per_match), len(odds_per_match))
+      len(frequency_per_match), len(odds_per_match), len(LR_per_match))
 
 # mean of each per-match array should reproduce the same overall RPS you'd get from rps_score -
 
@@ -271,18 +298,24 @@ print("XGB mean RPS:", xgb_per_match.mean())
 print("Home-win mean RPS:", home_win_per_match.mean())
 print("Frequency mean RPS:", frequency_per_match.mean())
 print("Betting-odds mean RPS:", odds_per_match.mean())
-
+print("LR mean RPS:", LR_per_match.mean())
 #---------------------------------------------------------------------------------------------------------
-# the 7 pairwise Wilcoxon tests
+# the 12 pairwise Wilcoxon tests
 
 comparisons = {
     "RF vs XGBoost": (rf_per_match, xgb_per_match),
+    "RF vs LR": (rf_per_match, LR_per_match),
+    "LR vs XGBoost": (LR_per_match, xgb_per_match),
+
     "RF vs Home-Only": (rf_per_match, home_win_per_match),
     "RF vs Frequency": (rf_per_match, frequency_per_match),
     "RF vs Betting Odds": (rf_per_match, odds_per_match),
     "XGB vs Home-Only": (xgb_per_match, home_win_per_match),
     "XGB vs Frequency": (xgb_per_match, frequency_per_match),
     "XGB vs Betting Odds": (xgb_per_match, odds_per_match),
+    "LR vs Home-Only": (LR_per_match, home_win_per_match),
+    "LR vs Frequency": (LR_per_match, frequency_per_match),
+    "LR vs Betting Odds": (LR_per_match, odds_per_match),
 }
 
 comparison_names = []
@@ -301,7 +334,7 @@ for name, (array_a, array_b) in comparisons.items():
 # in 'either direction'
 
 #---------------------------------------------------------------------------------------------------------
-# Benjamini-Hochberg correction, applied jointly across all 7 raw p-values at once
+# Benjamini-Hochberg correction, applied jointly across all 12 raw p-values at once
 
 rejected, p_adjusted, _, _ = multipletests(raw_p_values, alpha=0.05, method="fdr_bh")
 
