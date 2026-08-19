@@ -37,7 +37,7 @@ BASE_BACKOFF_SECONDS = 5  # backoff grows with each retry attempt
 
 INPUT_CSV = os.path.join(INPUT_DIR, INPUT_CSV_NAME)
 
-
+# function that obtains the team name from the filename
 def team_name_from_filename(filename):
 
     stem = os.path.splitext(filename)[0]          # filtered_Aston_Villa_articles

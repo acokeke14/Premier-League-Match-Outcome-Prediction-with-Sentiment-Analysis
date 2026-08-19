@@ -433,6 +433,7 @@ from sklearn.metrics import accuracy_score
 N_REPEATS = 50          # more repeats -> more stable estimate, at linear extra cost
 RANDOM_STATE = 42
 
+# conducts permutation importance
 def grouped_permutation_importance(pipeline, X, y_true, groups, classes_order,
                                     n_repeats=N_REPEATS, random_state=RANDOM_STATE):
     '''
