@@ -882,13 +882,7 @@ while len(current_groups) >= 1:
     output_names = importance_pipeline.named_steps["preprocessing"].get_feature_names_out()
 
     # LogisticRegression has no feature_importances_ attribute (that's a tree-model-specific concept) -
-    # it has coef_ instead, which for a multinomial model has shape (n_classes, n_features), i.e. one
-    # full row of coefficients per class rather than a single importance value per feature. Since the
-    # features were scaled by RobustScaler above, these coefficients are on a comparable footing with
-    # each other (unlike raw, unscaled coefficients, which would not be), so summing the absolute
-    # coefficient across the 3 classes gives a single, comparable importance value per feature - the
-    # direct analogue of XGBoost's feature_importances_ used at this same step in that version of the
-    # script.
+    # it has coef_ instead
     coef_matrix = importance_pipeline.named_steps["model"].coef_
     importances = np.abs(coef_matrix).sum(axis=0)
 
