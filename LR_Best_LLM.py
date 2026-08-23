@@ -887,6 +887,9 @@ while len(current_groups) >= 1:
     # creates a dict that ties feature names to importances
     output_name_to_importance = dict(zip(output_names, importances))
 
+    if step == 1:
+        coeff_check = output_name_to_importance
+
     # collects group importances into a list
     group_importances = [
         get_group_importance(output_name_to_importance, group)
@@ -986,3 +989,5 @@ plt.close(fig)
 # printing cleanliness
 print("\nSaved elimination path to logreg_LLM_classifier_rfecv_results.csv and curve to "
       "logreg_LLM_classifier_rfecv_curve.png")
+
+print(coeff_check)
