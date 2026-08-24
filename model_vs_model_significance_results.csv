@@ -1,0 +1,4 @@
+comparison,wilcoxon_statistic,raw_p_value
+RF vs XGBoost,34948.0,0.9563542397370102
+RF vs LR,34785.0,0.8944776734440192
+LR vs XGBoost,34547.0,0.8053720602999012

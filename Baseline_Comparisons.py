@@ -3,13 +3,11 @@
 (XGBoost): Base vs LLM vs VADER  →  Friedman → Wilcoxon (all 3 pairs) → BH
 (RF):      Base vs LLM vs VADER  →  Friedman → Wilcoxon (all 3 pairs) → BH
 
-RF vs XGBoost         ┐
-RF vs Home-Only       │
-RF vs Frequency       │  → Wilcoxon (all 7) → BH  [or: justified as exempt from joint correction]
-RF vs Betting Odds    │
-XGB vs Home-Only      │
-XGB vs Frequency      │
-XGB vs Betting Odds   ┘
+Baseline comparisons are now BH-corrected separately within each model's own
+group of 3 (RF's 3, XGBoost's 3, LR's 3), rather than jointly across all 9 at
+once. Model-vs-model comparisons (RF vs XGBoost, RF vs LR, LR vs XGBoost) are
+reported as raw p-values only, unchanged - they sit outside any single model's
+baseline-comparison family.
 
 '''
 #------------------------------------------------------------------------------------------------------
@@ -300,76 +298,97 @@ print("Frequency mean RPS:", frequency_per_match.mean())
 print("Betting-odds mean RPS:", odds_per_match.mean())
 print("LR mean RPS:", LR_per_match.mean())
 #---------------------------------------------------------------------------------------------------------
-# the 12 pairwise Wilcoxon tests
+# comparisons, grouped by model - baseline comparisons for each model are BH-corrected within that
+# model's own group of 3, rather than jointly across all three models' baseline comparisons at once.
 
-comparisons = {
+model_vs_model_comparisons = {
     "RF vs XGBoost": (rf_per_match, xgb_per_match),
     "RF vs LR": (rf_per_match, LR_per_match),
     "LR vs XGBoost": (LR_per_match, xgb_per_match),
-
-    "RF vs Home-Only": (rf_per_match, home_win_per_match),
-    "RF vs Frequency": (rf_per_match, frequency_per_match),
-    "RF vs Betting Odds": (rf_per_match, odds_per_match),
-    "XGB vs Home-Only": (xgb_per_match, home_win_per_match),
-    "XGB vs Frequency": (xgb_per_match, frequency_per_match),
-    "XGB vs Betting Odds": (xgb_per_match, odds_per_match),
-    "LR vs Home-Only": (LR_per_match, home_win_per_match),
-    "LR vs Frequency": (LR_per_match, frequency_per_match),
-    "LR vs Betting Odds": (LR_per_match, odds_per_match),
 }
 
-comparison_names = []
-raw_p_values = []
-wilcoxon_statistics = []
+baseline_comparisons_by_model = {
+    "RF": {
+        "RF vs Home-Only": (rf_per_match, home_win_per_match),
+        "RF vs Frequency": (rf_per_match, frequency_per_match),
+        "RF vs Betting Odds": (rf_per_match, odds_per_match),
+    },
+    "XGB": {
+        "XGB vs Home-Only": (xgb_per_match, home_win_per_match),
+        "XGB vs Frequency": (xgb_per_match, frequency_per_match),
+        "XGB vs Betting Odds": (xgb_per_match, odds_per_match),
+    },
+    "LR": {
+        "LR vs Home-Only": (LR_per_match, home_win_per_match),
+        "LR vs Frequency": (LR_per_match, frequency_per_match),
+        "LR vs Betting Odds": (LR_per_match, odds_per_match),
+    },
+}
 
-# looping through dictionary to conduct willcoxon tests and store results.
-for name, (array_a, array_b) in comparisons.items():
+#---------------------------------------------------------------------------------------------------------
+# model-vs-model comparisons: raw p-values only, no correction applied
+
+model_vs_model_names = []
+model_vs_model_statistics = []
+model_vs_model_raw_p = []
+
+for name, (array_a, array_b) in model_vs_model_comparisons.items():
     statistic, p_value = wilcoxon(array_a, array_b)
-    comparison_names.append(name)
-    wilcoxon_statistics.append(statistic)
-    raw_p_values.append(p_value)
+    model_vs_model_names.append(name)
+    model_vs_model_statistics.append(statistic)
+    model_vs_model_raw_p.append(p_value)
     print(f"{name}: statistic={statistic:.4f}, raw p-value={p_value:.4f}")
 
 # willcoxon defaults to a two-sided test given this investigation is about whether there is a difference
 # in 'either direction'
 
-#---------------------------------------------------------------------------------------------------------
-# Benjamini-Hochberg correction, applied jointly across all 12 raw p-values at once
-
-rejected, p_adjusted, _, _ = multipletests(raw_p_values, alpha=0.05, method="fdr_bh")
-
-results_df = pd.DataFrame({
-    "comparison": comparison_names,
-    "wilcoxon_statistic": wilcoxon_statistics,
-    "raw_p_value": raw_p_values,
-    "p_value_fdr_adjusted": p_adjusted,
-    "significant_at_05_fdr": rejected,
+model_vs_model_df = pd.DataFrame({
+    "comparison": model_vs_model_names,
+    "wilcoxon_statistic": model_vs_model_statistics,
+    "raw_p_value": model_vs_model_raw_p,
 })
 
-results_df = results_df.sort_values("raw_p_value").reset_index(drop=True)
-print("\nBaseline comparison significance results (Benjamini-Hochberg corrected):")
-print(results_df.to_string(index=False))
+#---------------------------------------------------------------------------------------------------------
+# baseline comparisons: BH correction applied separately within each model's own group of 3
 
-results_df.to_csv("baseline_comparison_significance_results.csv", index=False)
+all_baseline_results = []
 
+for model_name, comparisons in baseline_comparisons_by_model.items():
 
+    comparison_names = []
+    raw_p_values = []
+    wilcoxon_statistics = []
 
+    # looping through this model's own set of 3 baseline comparisons
+    for name, (array_a, array_b) in comparisons.items():
+        statistic, p_value = wilcoxon(array_a, array_b)
+        comparison_names.append(name)
+        wilcoxon_statistics.append(statistic)
+        raw_p_values.append(p_value)
+        print(f"{name}: statistic={statistic:.4f}, raw p-value={p_value:.4f}")
 
+    # BH correction applied only within this model's own group of 3 - not jointly across all 9
+    rejected, p_adjusted, _, _ = multipletests(raw_p_values, alpha=0.05, method="fdr_bh")
 
+    model_results_df = pd.DataFrame({
+        "model": model_name,
+        "comparison": comparison_names,
+        "wilcoxon_statistic": wilcoxon_statistics,
+        "raw_p_value": raw_p_values,
+        "p_value_fdr_adjusted": p_adjusted,
+        "significant_at_05_fdr": rejected,
+    })
 
+    all_baseline_results.append(model_results_df)
 
+baseline_results_df = pd.concat(all_baseline_results, ignore_index=True)
+baseline_results_df = baseline_results_df.sort_values(["model", "raw_p_value"]).reset_index(drop=True)
 
+print("\nBaseline comparison significance results (Benjamini-Hochberg corrected per model):")
+print(baseline_results_df.to_string(index=False))
 
+print("\nModel-vs-model comparison results (raw p-values, no correction):")
+print(model_vs_model_df.to_string(index=False))
 
-
-
-
-
-
-
-
-
-
-
-
-
+baseline_results_df.to_csv("baseline_comparison_significance_results_per_model.csv", index=False)
+model_vs_model_df.to_csv("model_vs_model_significance_results.csv", index=False)
