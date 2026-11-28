@@ -18,6 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+# Only needed to re-run the article pipeline (needs API keys)
+articles = ["requests", "vaderSentiment", "google-genai"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

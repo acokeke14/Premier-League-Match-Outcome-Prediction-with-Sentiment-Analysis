@@ -13,8 +13,8 @@ CLASS_LABELS = ("A", "D", "H")
 CLASS_CODES = (0, 1, 2)
 
 
-def rps(y_true, y_proba, classes=CLASS_CODES):
-    """Mean RPS over all matches.
+def rps_per_match(y_true, y_proba, classes=CLASS_CODES):
+    """RPS of each match.
 
     y_true: true labels, each one of `classes`.
     y_proba: (n_matches, n_classes) probabilities, columns in `classes` order.
@@ -22,8 +22,12 @@ def rps(y_true, y_proba, classes=CLASS_CODES):
     y_proba = np.asarray(y_proba, dtype=float)
     onehot = (np.asarray(y_true)[:, None] == np.asarray(classes)[None, :]).astype(float)
     cumulative_gap = np.cumsum(y_proba, axis=1) - np.cumsum(onehot, axis=1)
-    per_match = (cumulative_gap ** 2).sum(axis=1) / (len(classes) - 1)
-    return float(per_match.mean())
+    return (cumulative_gap ** 2).sum(axis=1) / (len(classes) - 1)
+
+
+def rps(y_true, y_proba, classes=CLASS_CODES):
+    """Mean RPS over all matches."""
+    return float(rps_per_match(y_true, y_proba, classes).mean())
 
 
 # For RandomizedSearchCV: uses predict_proba, and lower RPS is better.

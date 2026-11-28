@@ -34,6 +34,7 @@ class MatchData:
     y_test: pd.Series
     numeric_columns: list
     team_columns: list
+    test_fixtures: pd.DataFrame = None   # date, home_team, away_team of each test match
 
 
 def load_match_data(sentiment="none", use_team_names=True, path=DEFAULT_DATASET):
@@ -79,4 +80,5 @@ def load_match_data(sentiment="none", use_team_names=True, path=DEFAULT_DATASET)
         y_test=y.iloc[split:],
         numeric_columns=numeric_columns,
         team_columns=team_columns,
+        test_fixtures=matches.loc[split:, ["date", *TEAM_COLUMNS]].reset_index(drop=True),
     )

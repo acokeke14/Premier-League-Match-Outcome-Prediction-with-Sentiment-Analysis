@@ -15,3 +15,6 @@ __pycache__/
 # Packaging and test caches
 *.egg-info/
 .pytest_cache/
+
+# Raw article text from the Guardian API is not redistributed
+data/raw/

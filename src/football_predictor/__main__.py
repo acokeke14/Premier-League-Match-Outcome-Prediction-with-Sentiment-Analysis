@@ -4,10 +4,12 @@ Examples:
     python -m football_predictor search  --model random_forest --sentiment llm --vary model_seed
     python -m football_predictor analyse --model xgboost --sentiment none
     python -m football_predictor analyse --model all --sentiment all
+    python -m football_predictor evaluate
 """
 import argparse
 
 from .data import REPO_ROOT, SENTIMENT_VARIANTS, load_match_data
+from .evaluation import run_evaluation
 from .feature_analysis import run_feature_analysis
 from .models import MODELS
 from .search import run_seed_check
@@ -23,14 +25,20 @@ def output_dir(model, sentiment):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="football_predictor", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["search", "analyse"],
+    parser.add_argument("command", choices=["search", "analyse", "evaluate"],
                         help="search: hyperparameter seed check; analyse: feature importance "
-                             "and selection for the tuned model")
+                             "and selection for the tuned model; evaluate: test-set comparisons "
+                             "with baselines, between models and between sentiment variants")
     parser.add_argument("--model", default="all", choices=[*MODELS, "all"])
     parser.add_argument("--sentiment", default="all", choices=[*SENTIMENT_VARIANTS, "all"])
     parser.add_argument("--vary", default="both", choices=["model_seed", "search_seed", "both"],
                         help="(search only) which random seed to vary")
     args = parser.parse_args(argv)
+
+    if args.command == "evaluate":
+        run_evaluation(RESULTS_DIR / "evaluation")
+        print("Results written to results/evaluation")
+        return
 
     models = list(MODELS) if args.model == "all" else [args.model]
     sentiments = list(SENTIMENT_VARIANTS) if args.sentiment == "all" else [args.sentiment]
