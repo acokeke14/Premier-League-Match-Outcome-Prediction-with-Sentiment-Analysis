@@ -12,3 +12,6 @@ __pycache__/
 
 # Secrets
 .env
+# Packaging and test caches
+*.egg-info/
+.pytest_cache/
