@@ -25,9 +25,12 @@ def _random_forest(seed, **params):
 
 def _xgboost(seed, **params):
     # XGBoost has no class_weight option, so class balance comes from sample weights
-    # (see ModelSpec.fit_params). n_jobs=1 because searches parallelise across candidates.
-    return XGBClassifier(objective="multi:softprob", num_class=3, n_jobs=1,
-                         random_state=seed, **params)
+    # (see ModelSpec.fit_params). n_jobs=1 by default because searches parallelise
+    # across candidates. Note that with subsampling, XGBoost's results depend on
+    # the number of threads, so n_jobs is part of a reproducible configuration.
+    settings = dict(objective="multi:softprob", num_class=3, n_jobs=1, random_state=seed)
+    settings.update(params)
+    return XGBClassifier(**settings)
 
 
 def _abs_coefficients(model):
@@ -52,6 +55,8 @@ class ModelSpec:
     importance_label: str
     sample_weights: bool = False  # balance classes with sample weights instead of class_weight
     scaler: object = None         # scaler for the analysis pipeline (None = no scaling)
+    # Settings for the RFECV fits, per variant, where they differ from tuned_params.
+    rfecv_params: dict = field(default_factory=dict)
     search_scalers: list = field(default_factory=list)
 
     def preprocessor(self, numeric_columns, team_columns=(), scaler=None):
@@ -134,11 +139,15 @@ MODELS = {
             "model__reg_lambda": [0.5, 0.8, 0.9, 1, 1.5, 2],
             "model__reg_alpha": [0.5, 0.8, 0.9, 1, 1.5, 2],
         },
+        # As run for the dissertation: the sentiment variants used the unrounded
+        # learning rate and multi-threaded fits for the main model, while all RFECV
+        # fits used the rounded rate (0.0174) single-threaded.
         tuned_params={
             "none": dict(_XGB_TUNED, learning_rate=0.0174),
-            "vader": dict(_XGB_TUNED, learning_rate=0.017352),
-            "llm": dict(_XGB_TUNED, learning_rate=0.017352),
+            "vader": dict(_XGB_TUNED, learning_rate=0.017352, n_jobs=-1),
+            "llm": dict(_XGB_TUNED, learning_rate=0.017352, n_jobs=-1),
         },
+        rfecv_params={v: dict(_XGB_TUNED, learning_rate=0.0174) for v in ("vader", "llm")},
         importance=_tree_importances,
         importance_label="gain importance",
         sample_weights=True,

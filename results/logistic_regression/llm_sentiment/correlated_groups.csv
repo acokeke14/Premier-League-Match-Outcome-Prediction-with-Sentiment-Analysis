@@ -1,0 +1,12 @@
+correlated_group,group_size
+"home_possession_roll5, home_passes_accurate_roll5, home_passes_accurate_pct_roll5, home_passes_roll5, home_passes_own_half_roll5, home_passes_opposition_half_roll5",6
+"home_xg_roll5, home_shots_roll5, home_shots_inside_box_roll5, home_xg_open_play_roll5, home_xg_non_penalty_roll5",5
+"home_xgot_roll5, home_shots_on_target_roll5",2
+"home_big_chances_roll5, home_big_chances_missed_roll5",2
+"away_possession_roll5, away_passes_accurate_roll5, away_passes_accurate_pct_roll5, away_passes_roll5, away_passes_own_half_roll5, away_passes_opposition_half_roll5",6
+"away_xg_roll5, away_shots_roll5, away_shots_inside_box_roll5, away_xg_open_play_roll5, away_xg_non_penalty_roll5",5
+"away_xgot_roll5, away_shots_on_target_roll5",2
+"away_big_chances_roll5, away_big_chances_missed_roll5",2
+"away_duels_won_roll5, away_ground_duels_won_roll5",2
+"home_league_position, home_points_per_game, home_team_home_rating, home_team_away_rating",4
+"away_league_position, away_points_per_game, away_team_home_rating, away_team_away_rating",4

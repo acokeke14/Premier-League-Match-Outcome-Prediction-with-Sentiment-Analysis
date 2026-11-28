@@ -266,4 +266,4 @@ def run_feature_analysis(spec, data, sentiment, out_dir):
     importance = add_significance(importance)
     importance.to_csv(out_dir / "permutation_importance.csv", index=False)
 
-    grouped_rfecv(spec, data, groups, params, title, out_dir)
+    grouped_rfecv(spec, data, groups, spec.rfecv_params.get(sentiment, params), title, out_dir)
