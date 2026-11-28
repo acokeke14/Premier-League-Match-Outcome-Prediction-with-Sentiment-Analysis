@@ -1,0 +1,8 @@
+# Same dependencies as pyproject.toml. Prefer `pip install -e .`, which also
+# makes the football_predictor package importable.
+numpy
+pandas
+scipy>=1.11
+scikit-learn>=1.8
+xgboost
+matplotlib

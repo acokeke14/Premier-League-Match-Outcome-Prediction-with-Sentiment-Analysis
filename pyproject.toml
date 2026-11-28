@@ -11,7 +11,7 @@ dependencies = [
     "numpy",
     "pandas",
     "scipy>=1.11",
-    "scikit-learn",
+    "scikit-learn>=1.8",   # 1.8+: l1_ratio alone sets the elastic-net mix
     "xgboost",
     "matplotlib",
 ]
