@@ -33,6 +33,7 @@ ALPHA = 0.05
 NOISE_FLOOR_MARGIN_SD = 1
 RFECV_SPLITS = 5
 NOISE_PREFIX = "random_noise_feature_"
+SENTIMENT_LABELS = {"none": "no sentiment", "vader": "VADER sentiment", "llm": "LLM sentiment"}
 
 
 def add_noise_features(data, n=N_NOISE_FEATURES, seed=NOISE_SEED):
@@ -163,6 +164,11 @@ def add_significance(results, n_repeats=N_REPEATS, alpha=ALPHA):
     return results
 
 
+def _groups_label(n):
+    n = int(n)
+    return f"{n} group" if n == 1 else f"{n} groups"
+
+
 def _split_groups(groups, data):
     numeric = [c for g in groups for c in g if c not in data.team_columns]
     teams = [c for g in groups for c in g if c in data.team_columns]
@@ -225,16 +231,16 @@ def grouped_rfecv(spec, data, groups, params, title, out_dir, seed=42):
     # 1-SE rule: the fewest groups whose CV RPS is within one SE of the best.
     within_one_se = results[results["cv_rps_mean"] <= best["cv_rps_mean"] + best["cv_rps_se"]]
     one_se = within_one_se.loc[within_one_se["n_groups"].idxmin()]
-    print(f"Best: {int(best['n_groups'])} groups (CV RPS {best['cv_rps_mean']:.4f}); "
-          f"1-SE rule: {int(one_se['n_groups'])} groups (CV RPS {one_se['cv_rps_mean']:.4f})")
+    print(f"Best: {_groups_label(best['n_groups'])} (CV RPS {best['cv_rps_mean']:.4f}); "
+          f"1-SE rule: {_groups_label(one_se['n_groups'])} (CV RPS {one_se['cv_rps_mean']:.4f})")
 
     fig, ax = plt.subplots(figsize=(10, 6))
     ax.errorbar(results["n_groups"], results["cv_rps_mean"], yerr=results["cv_rps_se"],
                 marker="o", markersize=3, linewidth=1)
     ax.axvline(best["n_groups"], color="green", linestyle="--",
-               label=f"Best ({int(best['n_groups'])} groups)")
+               label=f"Best ({_groups_label(best['n_groups'])})")
     ax.axvline(one_se["n_groups"], color="orange", linestyle="--",
-               label=f"1-SE ({int(one_se['n_groups'])} groups)")
+               label=f"1-SE rule ({_groups_label(one_se['n_groups'])})")
     ax.set_xlabel("Number of feature groups remaining")
     ax.set_ylabel("CV RPS (TimeSeriesSplit, lower is better)")
     ax.set_title(f"Grouped RFECV - {title}")
@@ -249,7 +255,7 @@ def grouped_rfecv(spec, data, groups, params, title, out_dir, seed=42):
 def run_feature_analysis(spec, data, sentiment, out_dir):
     """Full analysis for one model and sentiment variant; writes CSVs and plots to out_dir."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    title = f"{spec.display_name} ({sentiment} sentiment)"
+    title = f"{spec.display_name} ({SENTIMENT_LABELS[sentiment]})"
     params = spec.tuned_params[sentiment]
 
     data = add_noise_features(data)

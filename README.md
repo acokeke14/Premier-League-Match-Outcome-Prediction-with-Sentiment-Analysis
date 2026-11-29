@@ -74,24 +74,93 @@ handful of groups remain.*
 
 ## Running it
 
-Requires Python 3.10+.
+You need **Python 3.10 or newer** and **Git**.
+
+### 1. Download the repo
+
+```bash
+git clone https://github.com/acokeke14/Dissertation.git
+cd Dissertation
+```
+
+### 2. Create a virtual environment
+
+This keeps the project's packages separate from the rest of your system.
+
+Windows (PowerShell):
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+```
+
+Mac/Linux:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+Your prompt should now start with `(.venv)`. Run the activate line again whenever you open
+a new terminal.
+
+### 3. Install the project
 
 ```bash
 pip install -e ".[dev]"
-pytest                                    # quick checks: RPS, no leakage, split, baselines
-
-python -m football_predictor evaluate     # test-set comparisons (~1-2 min)
-python -m football_predictor analyse --model random_forest --sentiment llm
-python -m football_predictor search  --model xgboost --sentiment none --vary model_seed
 ```
 
-`analyse` and `search` default to every model and sentiment variant. A full `analyse` run
-takes roughly 30-60 minutes. Each `search` run is 1,500 model fits, and all 18 together take
-several hours. Results are written to `results/<model>/<sentiment>/` and `results/evaluation/`.
+This installs the required packages and makes the project's code importable as
+`football_predictor`. That is what the `python -m football_predictor` commands below rely on.
 
-The article pipeline (`python -m football_predictor.articles ...`) shows how
-`data/article_sentiment_scores.csv` was produced. It needs Guardian and Gemini API keys
-(`GUARDIAN_API_KEY`, `GEMINI_API_KEY`) and `pip install -e ".[articles]"`.
+### 4. Check it works
+
+```bash
+pytest
+```
+
+All tests should pass within a few seconds.
+
+### 5. Run the analysis
+
+There are three commands, one per stage of the project:
+
+| Command | What it does | Approx. time | Results saved to |
+|---|---|---|---|
+| `python -m football_predictor evaluate` | Fits the three final models, compares them with the baselines, the betting odds and each other, and tests whether sentiment helps | 1-2 min | `results/evaluation/` |
+| `python -m football_predictor analyse` | For each model and sentiment variant: correlation groups, permutation importance and grouped feature elimination (RFECV) | 30-60 min | `results/<model>/<sentiment>/` |
+| `python -m football_predictor search` | The seed-robustness hyperparameter search that chose each model's settings | several hours | `results/<model>/<sentiment>/search_top5_*.csv` |
+
+If you only run one, run `evaluate`: it reproduces the main results table above.
+
+`analyse` and `search` run every combination by default. These options narrow them down:
+
+- `--model`: `logistic_regression`, `random_forest`, `xgboost` or `all`
+- `--sentiment`: `none`, `vader`, `llm` or `all`
+- `--vary` (search only): `model_seed`, `search_seed` or `both`
+
+For example:
+
+```bash
+python -m football_predictor analyse --model random_forest --sentiment llm
+python -m football_predictor search --model xgboost --sentiment none --vary model_seed
+```
+
+`python -m football_predictor --help` lists all the options.
+
+### 6. Article pipeline (optional)
+
+The finished per-article sentiment scores are already in `data/`, so most people can skip
+this. The pipeline shows how `data/article_sentiment_scores.csv` was produced and needs
+Guardian and Gemini API keys:
+
+```bash
+pip install -e ".[articles]"
+# set the GUARDIAN_API_KEY and GEMINI_API_KEY environment variables, then run in order:
+python -m football_predictor.articles collect   # download each club's Guardian articles
+python -m football_predictor.articles filter    # LLM relevance filter
+python -m football_predictor.articles vader     # VADER sentiment
+python -m football_predictor.articles llm       # LLM sentiment
+python -m football_predictor.articles export    # write data/article_sentiment_scores.csv
+```
 
 ## Repository layout
 
